@@ -157,13 +157,24 @@ A background session is a normal Claude Code terminal that keeps running without
 
 ## Jobs
 
-A **job** is one piece of work, done by terminals that one terminal (the owner) has opened. One owner can run several jobs at the same time. Each job has its own card in the Background list, with its own sessions listed under it. The card shows the job's name, whether it is closed or open, which terminal owns it, and how its sessions are getting on.
+A **job** is one piece of work, done by terminals that one terminal (the owner) has opened. One owner can run several jobs at the same time. Each job has its own card in the Background list, with its own sessions listed under it. The card shows the job's name, how long it has been running, whether it is closed or open, and the tools its owner has used.
+
+### The work map
+
+The Background list draws each job as a map of the work:
+
+- **Marks.** Each session has a mark that shows how it is doing. It is hollow when the session is resting, bright with a slow glow when it is working, warm when it needs you, and a broken ring when something has gone wrong, such as an error from Claude. A circle is a folder, a rounded square is a code folder (a Git repository), and a diamond is a job.
+- **Who asked whom.** A session that another session in the job asked for help hangs under the one that asked. Rows keep their place once they appear.
+- **Lit lines.** The line to a session lights up while a question to it is open. It drops back to a plain line once the session has answered, by messaging back, by handing in its report, or, for a plain message, by finishing its turn.
+- **Tools.** Small labels under each row show the tools the session has used, grouped by what they are for, such as Files, Tests, GitHub, Slack or BigQuery. A label is lit while the session is using that tool, and warm while it waits for your approval to use it.
+- **Opening a row.** Click a row to see the last thing Claude said and a line for each tool, such as "Read 9 · changed 1". Click a tool to see its recent commands. Click the row again to close it. A job's card opens in the same way, with its **Open** or **Closed** button and **Wrap up**.
+- **Borrowed sessions.** When a session in a job sends a message to a terminal that is not in any job, that terminal joins the job, under the session that asked. Wrap up leaves it open, because it was not opened for the job.
 
 - **Which job a terminal joins.** When Claude opens a terminal with `open_terminal`, it gives a job name. Terminals with the same job name go in the same job, and a new name starts a new job. With no name, the terminal joins the job the owner used last.
 - **Naming it.** The owner's Claude can rename a job with the `set_job` tool. Until then it takes the owner's title.
 - **Shared sessions.** A session can be in more than one job. This happens when a terminal from another job gives it work by sending it a message, or when the owner's Claude adds it to a second job with `set_job`. A shared session is listed under each of its jobs, with a **Shared** label. Hold the mouse over the label to see which other jobs use it.
 - **Closed or open.** A job is closed to begin with. In a closed job, any other terminal that tries to message one of its sessions, or read or search its conversation, has to wait for you. The job's card shows what it wants, with **Allow** and **Deny**. If you allow a message, the session also joins the sender's job. The owner and the job's own sessions never need to ask. Click **Closed** or **Open** on the card to change it, or the owner's Claude can change it with `set_job`.
-- **Wrap up.** When every session that the job would close has finished, the **Wrap up** button turns green. Clicking it closes the job's sessions one at a time from the bottom of the tree upwards, and then the job's card goes. A session that another job also uses stays open and only leaves this job, and the notice says which ones were kept. The owner's own panel stays open. The conversations are kept, so ⌘K can find and resume them. If some sessions are still working, the app asks you first. The owner's Claude can also wrap a job up with `wrap_up_job`, giving the job's name, but only once its sessions have finished.
+- **Wrap up.** When every session that the job would close has finished, the **Wrap up** button turns green. Clicking it closes the job's sessions one at a time from the bottom of the tree upwards, and then the job's card goes. A session that another job also uses, or that the job only borrowed, stays open and only leaves this job, and the notice says which ones were kept. The owner's own panel stays open. The conversations are kept, so ⌘K can find and resume them. If some sessions are still working, the app asks you first. The owner's Claude can also wrap a job up with `wrap_up_job`, giving the job's name, but only once its sessions have finished.
 - A job also ends when its owner closes or its last session closes.
 
 The check before messaging works through a Claude Code hook that the app adds when it starts each session. It only applies to sessions started by Claude Panels.

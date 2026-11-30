@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { execFile, spawn } = require('child_process');
 const http = require('http');
 const { describeTool, resultText } = require('./lib/transcript');
+const worklog = require('./lib/worklog');
 
 // A separate settings folder can be set for testing, so a test copy never touches the installed app's settings.
 if (process.env.CLAUDE_PANELS_PROFILE) app.setPath('userData', process.env.CLAUDE_PANELS_PROFILE);
@@ -331,7 +332,8 @@ function startTerminal({ cwd, cols, rows, resumeId, name, number, firstMessage, 
   });
 
   rememberRecent(cwd);
-  return { id, sessionId, codeMode: useCodeMode };
+  // The map draws code folders (Git repositories) with a square mark, and other folders with a circle.
+  return { id, sessionId, codeMode: useCodeMode, repo: fs.existsSync(path.join(cwd, '.git')) };
 }
 
 ipcMain.handle('pty:start', (_e, opts) => startTerminal(opts));
@@ -745,13 +747,36 @@ ipcMain.handle('sessions:mentions', (_e, ids) => {
   return result;
 });
 
+// Which tools a session has used and the latest thing Claude said, for the map in the sidebar. Like the
+// mentions, each file is read once and then only its new part.
+const workCache = new Map(); // file -> the log from lib/worklog.js
+
+function readWork(file) {
+  const size = fs.statSync(file).size;
+  let log = workCache.get(file);
+  if (!log || size < log.offset) log = worklog.newLog();
+  if (size > log.offset) {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const lines = (log.rest + readChunk(fd, log.offset, size - log.offset)).split('\n');
+      log.rest = lines.pop(); // the last line may not be finished yet
+      worklog.addLines(log, lines);
+    } finally {
+      fs.closeSync(fd);
+    }
+    log.offset = size;
+    workCache.set(file, log);
+  }
+  return worklog.summary(log);
+}
+
 ipcMain.handle('sessions:activity', (_e, ids) => {
   if (ids.some((id) => !sessionFiles.has(id))) listSessions();
   const result = {};
   for (const id of ids) {
     const file = sessionFiles.get(id);
     if (!file) continue;
-    try { result[id] = readActivity(file); } catch {}
+    try { result[id] = { ...readActivity(file), ...readWork(file) }; } catch {}
   }
   return result;
 });
