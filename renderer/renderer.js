@@ -1047,6 +1047,7 @@ async function launch(panel, dir, { resumeId = null, title = null, harnessName =
     panel.ptyId = started.id;
     panel.sessionId = started.sessionId;
     panel.codeMode = Boolean(started.codeMode);
+    panel.isRepo = Boolean(started.repo);
     const badge = panel.head.querySelector('.code-badge');
     badge.textContent = panel.codeMode ? 'Code Mode' : '';
     badge.title = panel.codeMode ? 'This session runs in Claude Code\'s experimental Code Mode' : '';
@@ -1386,15 +1387,22 @@ function toggleSidebar(open = !sidebarOpen) {
   drawSidebar();
 }
 
-// The sidebar draws the background sessions as a tree. A panel that opened sessions is at the top of its
-// branch, the sessions it opened hang under it, and each session's working subagents hang under that session.
-// New rows grow out of their parent's row, and finished rows move back up into it before they go.
+// The sidebar draws the work as a map. Each job is a card, and the sessions working on it hang under it.
+// A session that another session asked for help hangs under the one that asked. Rows keep their place
+// once they appear. Each mark says how a session is doing: hollow when resting, bright when working,
+// warm when it needs you, and a broken ring when something is wrong. The line to a session lights up
+// while a question to it is open, and drops back to a plain line once it has answered.
+// Under each row, small labels show the tools the session has used, lit while it is using one.
+// Clicking a row opens it to show what the session last said and what each tool did.
 const TREE_INDENT = 18;
-const TREE_ROW = { coord: 32, session: 46, agent: 28 }; // row heights (a job card is measured instead)
-const TREE_MARK = { coord: 16, session: 14, agent: 14, job: 17 }; // where the mark sits inside each row
+const TREE_ROW = { agent: 28 }; // row heights. Other rows are measured, because they can open.
+const TREE_MARK = { coord: 15, session: 15, agent: 14, job: 17 }; // where the mark sits inside each row
 const TREE_GAP = 2;
+const MAX_CHIPS = 4;
 const treeRows = new Map(); // key -> { el, elbow, node, y, drawn }
 let sidebarHideTimer = null;
+let expandedKey = null; // the row that is open
+let openToolKey = null; // the tool inside it whose commands are showing
 
 function sessionState(p) {
   if (!p.running) return ['off', 'Ended'];
@@ -1404,15 +1412,29 @@ function sessionState(p) {
   return ['', 'Starting'];
 }
 
+// The map's state for a session: 'working', 'asking' (needs you), 'wrong' or 'rest'. A session that
+// someone else gave work to rests when it has finished. A terminal you drive needs you when it stops.
+function mapState(p, drivenByYou) {
+  if (p.activity?.error) return 'wrong';
+  if (p.running && p.needsApproval) return 'asking';
+  if (p.lightState === 'working') return 'working';
+  if (drivenByYou && p.running && p.lightState === 'idle') return 'asking';
+  return 'rest';
+}
+
 // Every row of the tree in order, each with its depth and the key of its parent row.
 function treeNodes() {
   const nodes = [];
   const byNumber = (a, b) => a.number - b.number;
   // A row for a terminal, with its subagents under it. A terminal in two jobs is listed under each,
   // so its key starts with the job's key.
-  const addPanel = (p, depth, parent, kind, prefix = '') => {
+  // Its line is lit while a question from whoever it hangs under is open. Under a job's card, a
+  // question from the owner or from another member of the job counts.
+  const addPanel = (p, depth, parent, kind, prefix = '', job = null, asker = null) => {
     const key = prefix + 'p' + p.number;
-    nodes.push({ key, kind, depth, parent, panel: p });
+    const from = p.ask?.open ? p.ask.from : null;
+    const lit = from != null && (from === asker || (job && asker === job.owner && job.members.has(from)));
+    nodes.push({ key, kind, depth, parent, panel: p, job, lit });
     for (const a of p.agents || []) {
       nodes.push({ key: `${prefix}a${p.number}:${a.id || a.description}`, kind: 'agent', depth: depth + 1, parent: key, agent: a, panel: p });
     }
@@ -1441,7 +1463,7 @@ function treeNodes() {
     const looseChildren = loose.filter((c) => c.openedBy === p.number && c !== p).sort(byNumber);
     if (!own.length) {
       const key = addPanel(p, 0, null, p.inBackground ? 'session' : 'coord');
-      for (const c of looseChildren) addPanel(c, 1, key, 'session');
+      for (const c of looseChildren) addPanel(c, 1, key, 'session', '', null, p.number);
       continue;
     }
     own.forEach((job, i) => {
@@ -1452,51 +1474,111 @@ function treeNodes() {
         for (const a of p.agents || []) {
           nodes.push({ key: `a${p.number}:${a.id || a.description}`, kind: 'agent', depth: 1, parent: key, agent: a, panel: p });
         }
-        for (const c of looseChildren) addPanel(c, 1, key, 'session');
+        for (const c of looseChildren) addPanel(c, 1, key, 'session', '', null, p.number);
       }
-      for (const m of jobMembers(job).sort(byNumber)) addPanel(m, 1, key, 'session', key + ':');
+      // Members in the order they joined, so rows keep their place. A member another member asked for
+      // help hangs under the one that asked.
+      const members = jobMembers(job);
+      const listed = new Set(members.map((m) => m.number));
+      const askerOf = (m) => {
+        const n = job.parents?.get(m.number);
+        return n && n !== m.number && listed.has(n) ? n : null;
+      };
+      const placed = new Set();
+      const addMember = (m, depth, parentKey, asker) => {
+        if (placed.has(m.number)) return;
+        placed.add(m.number);
+        const k = addPanel(m, depth, parentKey, 'session', key + ':', job, asker);
+        for (const c of members) if (askerOf(c) === m.number) addMember(c, depth + 1, k, m.number);
+      };
+      for (const m of members) if (!askerOf(m)) addMember(m, 1, key, job.owner);
+      for (const m of members) addMember(m, 1, key, job.owner); // anything left over, for example two that asked each other
     });
   }
   return nodes;
 }
 
+const numLabel = (n) => (n <= 9 ? `⌘${n}` : String(n));
+
+// The small labels for the tools a session has used: lit while in use, warm while waiting for you.
+function toolChips(p) {
+  const tools = p.activity?.tools || [];
+  const shown = tools.slice(-MAX_CHIPS);
+  const chips = shown.map((t) => {
+    const state = t.open ? (p.needsApproval ? 'pending' : 'on') : '';
+    const chip = el('span', 'map-chip' + (state ? ' ' + state : ''), t.label);
+    chip.title = `${t.label}: ${t.detail}${state === 'pending' ? '. Waiting for you.' : ''}`;
+    return chip;
+  });
+  if (tools.length > shown.length) chips.unshift(el('span', 'map-chip more', `+${tools.length - shown.length}`));
+  return { chips, sig: shown.map((t) => `${t.label}:${t.open ? (p.needsApproval ? 'p' : 'o') : ''}`).join(',') + '|' + tools.length };
+}
+
+// What shows when a row is open: the last thing Claude said, and a row for each tool with its commands.
+function expandedContent(p, key, fallback) {
+  const more = el('span', 'map-more');
+  more.append(el('span', 'map-line', p.activity?.line || fallback));
+  let sig = (p.activity?.line || fallback) + '|';
+  for (const t of p.activity?.tools || []) {
+    const toolKey = `${key}:${t.label}`;
+    const isOpen = openToolKey === toolKey;
+    const state = t.open ? (p.needsApproval ? 'pending' : 'on') : '';
+    const trow = el('span', 'map-trow' + (isOpen ? ' open' : '') + (state ? ' ' + state : ''));
+    trow.dataset.tool = toolKey;
+    trow.setAttribute('role', 'button');
+    trow.tabIndex = 0;
+    trow.innerHTML = '<svg class="chev" width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.5 1.5 5.5 4l-3 2.5"/></svg>';
+    trow.append(el('span', 'k', t.label), el('span', 'v', t.detail));
+    more.append(trow);
+    sig += `${t.label}:${t.detail}:${state}:${isOpen}|`;
+    if (isOpen) {
+      const cmds = el('span', 'map-cmds');
+      for (const c of t.commands) cmds.append(el('span', 'c', c));
+      more.append(cmds);
+      sig += t.commands.join('~');
+    }
+  }
+  return { more, sig };
+}
+
 function treeRowContent(node) {
   const p = node.panel;
   const label = p.harnessName || baseName(p.cwd || '');
-  const pill = () => {
-    const x = el('span', 'harness', label);
-    x.style.setProperty('--hue', harnessColour(label));
-    return x;
-  };
   const parts = [];
   if (node.kind === 'agent') {
     const mins = Math.max(0, Math.floor((Date.now() - node.agent.since) / 60000));
-    parts.push(el('span', 'tree-mark working'), el('span', 'tree-title', node.agent.description), el('span', 'tree-time', `${mins}m`));
+    parts.push(el('span', 'tree-mark working small'), el('span', 'tree-title', node.agent.description), el('span', 'tree-time', `${mins}m`));
     return { parts, sig: `a|${node.agent.description}|${mins}` };
   }
   if (node.kind === 'job') return jobRowContent(node, label);
-  if (node.kind === 'coord') {
-    const mark = el('span', 'tree-mark coord');
-    mark.style.setProperty('--hue', harnessColour(label));
-    parts.push(mark, el('span', 'side-num', p.number <= 9 ? `⌘${p.number}` : String(p.number)), el('span', 'tree-title strong', label), el('span', 'tree-sub', p.title && p.title !== label ? p.title : ''));
-    return { parts, sig: `c|${p.number}|${label}|${p.title}` };
-  }
-  const [state, words] = sessionState(p);
-  const top = el('span', 'side-top');
-  top.append(el('span', `tree-mark ${state}`), el('span', 'tree-title', p.title || p.name || `Terminal ${p.number}`));
-  const bottom = el('span', 'side-bottom');
-  bottom.append(el('span', 'side-num', p.number <= 9 ? `⌘${p.number}` : String(p.number)), pill());
+
+  // A session row: its mark and name, then the tools it has used.
+  const [, words] = sessionState(p);
+  const state = mapState(p, node.kind === 'coord');
+  const expanded = expandedKey === node.key;
+  const head = el('span', 'map-head');
+  const mark = el('span', `tree-mark ${p.isRepo ? 'repo ' : ''}${state}`);
+  head.append(mark, el('span', `map-name${p.isRepo ? ' mono' : ''}${state === 'rest' ? ' rest' : ''}`, label));
+  head.append(el('span', 'tree-time', numLabel(p.number)));
+  parts.push(head);
+  const { chips, sig: chipSig } = toolChips(p);
+  const chipLine = el('span', 'map-chips');
+  chipLine.append(...chips);
   // A session listed under a job that another job also uses says so.
-  const inJob = node.parent && node.parent.startsWith('j') ? jobs.get(Number(node.parent.slice(1))) : null;
-  const others = inJob ? jobsWith(p.number).filter((j) => j !== inJob).map((j) => `"${j.title}"`) : [];
+  const others = node.job ? jobsWith(p.number).filter((j) => j !== node.job).map((j) => `"${j.title}"`) : [];
   if (others.length) {
-    const tag = el('span', 'tree-shared', 'Shared');
+    const tag = el('span', 'map-chip shared', 'Shared');
     tag.title = `Also in ${others.join(' and ')}. Wrapping up one job leaves it open while another job uses it.`;
-    bottom.append(tag);
+    chipLine.append(tag);
   }
-  bottom.append(el('span', 'side-state', words));
-  parts.push(top, bottom);
-  return { parts, sig: `s|${p.number}|${p.title}|${label}|${state}|${words}|${others.join(',')}`, state };
+  if (chipLine.childNodes.length) parts.push(chipLine);
+  let sig = `s|${p.number}|${label}|${p.isRepo}|${state}|${chipSig}|${others.join(',')}|${expanded}`;
+  if (expanded) {
+    const { more, sig: moreSig } = expandedContent(p, node.key, p.title || words);
+    parts.push(more);
+    sig += '|' + moreSig;
+  }
+  return { parts, sig, state, words };
 }
 
 function drawSidebar() {
@@ -1540,28 +1622,28 @@ function drawSidebar() {
       fresh.add(n.key);
     }
     row.node = n;
-    const { parts, sig, state } = treeRowContent(n);
+    const { parts, sig, words } = treeRowContent(n);
     if (row.drawn !== sig) {
       row.drawn = sig;
       row.el.innerHTML = '';
       if (row.elbow) row.el.append(row.elbow);
       row.el.append(...parts);
     }
-    row.el.className = 'tree-row ' + n.kind;
+    row.el.className = 'tree-row ' + n.kind + (expandedKey === n.key ? ' expanded' : '');
     row.el.style.paddingLeft = n.depth * TREE_INDENT + 8 + 'px';
     row.el.classList.toggle('selected', n.panel === peeked && n.kind === 'session');
-    row.el.classList.toggle('asking', state === 'asking');
     row.el.title =
       n.kind === 'agent'
         ? `A subagent of ${n.panel.title || n.panel.name}: ${n.agent.description}`
-        : n.kind === 'coord' || n.kind === 'job'
-          ? `Terminal ${n.panel.number}. Click to go to it.`
-          : `${n.panel.title || n.panel.name}. Click to look at it.`;
-    if (n.kind === 'job') {
+        : n.kind === 'job'
+          ? `Terminal ${n.panel.number}. Click to open the job and go to the terminal.`
+          : `${n.panel.title || n.panel.name}: ${words}. Click to see what it is doing${n.panel.inBackground ? ' and look at it' : ' and go to it'}.`;
+    // Rows that can open, and job cards with questions, are measured.
+    if (TREE_ROW[n.kind]) {
+      n.h = TREE_ROW[n.kind];
+    } else {
       row.el.style.height = 'auto';
       n.h = Math.ceil(row.el.offsetHeight);
-    } else {
-      n.h = TREE_ROW[n.kind];
     }
     row.el.style.height = n.h + 'px';
   }
@@ -1597,6 +1679,8 @@ function drawSidebar() {
       row.elbow.style.top = TREE_MARK[n.kind] + 'px';
       row.elbow.style.left = (n.depth - 1) * TREE_INDENT + 13 + 'px';
       row.elbow.style.width = TREE_INDENT - 6 + 'px';
+      // Lit while a question to this session is open.
+      row.elbow.classList.toggle('lit', Boolean(n.lit));
     }
     if (fresh.has(n.key)) {
       // A new row starts at its parent's place and moves out to its own.
@@ -1636,14 +1720,17 @@ function newJob(owner, title) {
     requests: [],
     wrapping: false,
     used: Date.now(),
+    created: Date.now(),
+    borrowed: new Set(), // terminals that joined because the job asked them something. Wrap up leaves them open.
+    parents: new Map(), // terminal -> the member that asked it, so its row hangs under that member
   };
   jobs.set(job.id, job);
   return job;
 }
 
-// The open terminals in a job, not counting its owner.
+// The open terminals in a job, not counting its owner, in the order they joined.
 function jobMembers(job) {
-  return panels.filter((p) => p.cwd && job.members.has(p.number) && p.number !== job.owner);
+  return [...job.members].map((n) => panels.find((p) => p.number === n && p.cwd)).filter((p) => p && p.number !== job.owner);
 }
 
 function jobsOwnedBy(number) {
@@ -1673,8 +1760,9 @@ function jobForOpen(owner, name) {
 }
 
 // Members that another job also uses. Wrap up leaves them open.
+// Members that wrap up leaves open: ones another job also uses, and ones the job only borrowed.
 function sharedMembers(job) {
-  return jobMembers(job).filter((p) => jobsWith(p.number).some((o) => o !== job));
+  return jobMembers(job).filter((p) => job.borrowed?.has(p.number) || jobsWith(p.number).some((o) => o !== job));
 }
 
 function jobProgress(job) {
@@ -1705,15 +1793,25 @@ function endJob(id) {
   saveWorkspace();
 }
 
+function jobAge(job) {
+  const mins = Math.max(0, Math.floor((Date.now() - (job.created || Date.now())) / 60000));
+  return mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h`;
+}
+
+// A job's card: its mark, name, age and lock, then the owner's tools. Wrap up shows on the card once
+// everything it would close has finished. Opening the card shows what the owner last said, its tools,
+// and the buttons to open or close the job and wrap it up.
 function jobRowContent(node, label) {
   const job = node.job;
   const owner = job.owner;
+  const p = node.panel;
   const progress = jobProgress(job);
+  const expanded = expandedKey === node.key;
   const parts = [];
 
-  // First line: the job's name, and whether it is closed or open.
+  const state = job.requests.length ? 'asking' : mapState(p, true);
   const top = el('span', 'job-top');
-  const mark = el('span', 'tree-mark coord');
+  const mark = el('span', `tree-mark coord ${state}`);
   mark.style.setProperty('--hue', harnessColour(label));
   const access = el('span', 'job-access');
   access.dataset.action = 'access';
@@ -1722,21 +1820,44 @@ function jobRowContent(node, label) {
     job.access === 'closed'
       ? 'Closed: other terminals need your permission to use this job. Click to open it.'
       : 'Open: any terminal can use this job. Click to close it.';
-  access.innerHTML = (job.access === 'closed' ? LOCK_CLOSED : LOCK_OPEN) + (job.access === 'closed' ? 'Closed' : 'Open');
-  top.append(mark, el('span', 'job-title', job.title), access);
+  access.setAttribute('aria-label', access.title);
+  access.innerHTML = job.access === 'closed' ? LOCK_CLOSED : LOCK_OPEN;
+  const age = jobAge(job);
+  top.append(mark, el('span', 'job-title', job.title), el('span', 'tree-time', age), access);
+  parts.push(top);
 
-  // Second line: how it is going, who owns it, and Wrap up.
-  const meta = el('span', 'job-meta');
-  const about = el('span', 'job-about');
-  // The status goes first, so it still shows when the line is too long.
-  about.append(el('span', progress.asking ? 'job-needs' : null, progress.text), el('span', null, '  ·  '), el('span', 'side-num', owner <= 9 ? `⌘${owner}` : String(owner)), el('span', null, ` ${label}`));
-  const wrap = el('span', 'btn job-btn' + (progress.ready ? ' ready' : ''), job.wrapping ? 'Wrapping up…' : 'Wrap up');
-  wrap.dataset.action = 'wrap';
-  wrap.dataset.job = String(job.id);
-  const keep = progress.shared ? ` ${progress.shared === 1 ? 'One session is' : `${progress.shared} sessions are`} also in another job, so ${progress.shared === 1 ? 'it stays' : 'they stay'} open.` : '';
-  wrap.title = (progress.ready ? 'Close the sessions in this job. ' : 'Close the sessions in this job, even the busy ones. ') + 'Their conversations are kept.' + keep;
-  meta.append(about, wrap);
-  parts.push(top, meta);
+  const wrapButton = () => {
+    const wrap = el('span', 'btn job-btn' + (progress.ready ? ' ready' : ''), job.wrapping ? 'Wrapping up…' : 'Wrap up');
+    wrap.dataset.action = 'wrap';
+    wrap.dataset.job = String(job.id);
+    const keep = progress.shared ? ` ${progress.shared === 1 ? 'One session is' : `${progress.shared} sessions are`} also used elsewhere, so ${progress.shared === 1 ? 'it stays' : 'they stay'} open.` : '';
+    wrap.title = (progress.ready ? 'Close the sessions in this job. ' : 'Close the sessions in this job, even the busy ones. ') + 'Their conversations are kept.' + keep;
+    return wrap;
+  };
+  const { chips, sig: chipSig } = toolChips(p);
+  const showWrap = (progress.ready || job.wrapping) && !expanded;
+  if (chips.length || showWrap) {
+    const meta = el('span', 'job-meta');
+    const chipLine = el('span', 'map-chips');
+    chipLine.append(...chips);
+    meta.append(chipLine);
+    if (showWrap) meta.append(wrapButton());
+    parts.push(meta);
+  }
+
+  let sig = `j|${job.title}|${job.access}|${state}|${age}|${chipSig}|${progress.ready}|${progress.shared}|${job.wrapping}|${label}|${expanded}`;
+  if (expanded) {
+    const { more, sig: moreSig } = expandedContent(p, node.key, `${numLabel(owner)} ${label}`);
+    const actions = el('span', 'map-actions');
+    const toggle = el('span', 'btn job-btn', job.access === 'closed' ? 'Closed' : 'Open');
+    toggle.dataset.action = 'access';
+    toggle.dataset.job = String(job.id);
+    toggle.title = access.title;
+    actions.append(el('span', 'map-progress' + (progress.asking ? ' needs' : ''), progress.text), toggle, wrapButton());
+    more.append(actions);
+    parts.push(more);
+    sig += `|${moreSig}|${progress.text}`;
+  }
 
   // A question for each terminal that wants to use the closed job.
   for (const r of job.requests) {
@@ -1755,8 +1876,8 @@ function jobRowContent(node, label) {
     box.append(buttons);
     parts.push(box);
   }
-  const sig = `j|${job.title}|${job.access}|${progress.text}|${progress.ready}|${progress.shared}|${job.wrapping}|${label}|${job.requests.map((r) => r.id).join(',')}`;
-  return { parts, sig, state: '' };
+  sig += '|' + job.requests.map((r) => r.id).join(',');
+  return { parts, sig, state };
 }
 
 function jobAction(id, action, requestId) {
@@ -1790,20 +1911,50 @@ function joinSenderJob(sender, target, { create }) {
   if (!job && create) job = newJob(sender);
   if (!job || job.members.has(target.number) || job.owner === target.number) return;
   job.members.add(target.number);
+  // It was not opened for this job, so wrap up leaves it open. On the map it hangs under the member that asked.
+  job.borrowed.add(target.number);
+  if (job.owner !== sender.number) job.parents.set(target.number, sender.number);
   job.used = Date.now();
   saveWorkspace();
+}
+
+// A message from one terminal to another is a question, unless it answers one. The line to the terminal
+// that was asked lights up on the map until it answers: by messaging back, by handing in its report, or,
+// for a plain message, by finishing its turn.
+function noteMessage(sender, target) {
+  if (sender.ask?.open && sender.ask.from === target.number) {
+    sender.ask.open = false;
+    return;
+  }
+  target.ask = { from: sender.number, open: true, kind: 'message', sawWorking: false };
 }
 
 // Before one terminal messages or reads another, the app checks whether the other is in a closed job.
 // A job's owner and members may always use it. Anyone else needs the user's permission, which the
 // job's card in the sidebar asks for. A message also adds the terminal to the sender's job.
-function gateRequest({ from, to, tool }) {
+async function gateRequest(args) {
+  const answer = await gateDecision(args);
+  const target = panelForTarget(args.to);
+  const sender = panels.find((p) => p.number === Number(args.from));
+  if (answer.decision === 'allow' && args.tool === 'SendMessage' && target && sender && target !== sender) {
+    noteMessage(sender, target);
+    drawStatusLine();
+  }
+  return answer;
+}
+
+function gateDecision({ from, to, tool }) {
   const target = panelForTarget(to);
   const sender = panels.find((p) => p.number === Number(from));
   if (!target || !sender || sender === target) return { decision: 'allow' };
   const its = jobsWith(target.number);
-  if (!its.length || its.some((j) => j.owner === sender.number || j.members.has(sender.number))) return { decision: 'allow' };
   const message = tool === 'SendMessage';
+  // A terminal in no job that a job's terminal asks something joins that job, so the job's map shows it.
+  if (!its.length) {
+    if (message) joinSenderJob(sender, target, { create: false });
+    return { decision: 'allow' };
+  }
+  if (its.some((j) => j.owner === sender.number || j.members.has(sender.number))) return { decision: 'allow' };
   const job = its.find((j) => j.access === 'closed');
   if (!job) {
     if (message) joinSenderJob(sender, target, { create: false });
@@ -1871,6 +2022,8 @@ function setJobFromClaude({ from, title, access, add }) {
       throw new Error(`Terminal ${n} is not in any of your jobs. You can only add terminals you opened.`);
     }
     job.members.add(p.number);
+    // A terminal one of your jobs only borrowed stays borrowed, so wrap up never closes it.
+    if (jobsOwnedBy(owner.number).some((j) => j !== job && j.borrowed.has(p.number))) job.borrowed.add(p.number);
     added.push(p.number);
   }
   job.used = Date.now();
@@ -1914,9 +2067,14 @@ async function wrapUpJob(job, { byClaude = false } = {}) {
     if (!panels.includes(p)) continue;
     // Checked now, not at the start, in case another job finished wrapping up in the meantime.
     const other = jobsWith(p.number).find((o) => o !== job);
-    if (other) {
+    if (other || job.borrowed?.has(p.number)) {
       job.members.delete(p.number);
-      kept.push({ number: p.number, name: p.title || p.name, job: other.title });
+      kept.push({
+        number: p.number,
+        name: p.title || p.name,
+        job: other?.title || null,
+        reason: other ? `"${other.title}" also uses it` : 'the job only asked it something',
+      });
       drawStatusLine();
     } else {
       closePanel(p, { confirmed: true });
@@ -1927,7 +2085,7 @@ async function wrapUpJob(job, { byClaude = false } = {}) {
   job.wrapping = false;
   endJob(job.id);
   drawStatusLine();
-  const keptText = kept.map((k) => ` Kept ⌘${k.number} open because "${k.job}" also uses it.`).join('');
+  const keptText = kept.map((k) => ` Kept ⌘${k.number} open because ${k.reason}.`).join('');
   showNotice(`Wrapped up "${job.title}"`, `Closed ${closed} session${closed === 1 ? '' : 's'}. Their conversations are kept, so ⌘K can find and resume them.${keptText}`);
   return { title: job.title, closed, kept };
 }
@@ -2092,7 +2250,15 @@ function currentWorkspace() {
       reportMode: p.reportMode || null,
       report: p.report || null,
       background: Boolean(p.inBackground),
-      jobs: jobsOwnedBy(p.number).map((j) => ({ title: j.title, named: j.named, access: j.access, members: [...j.members] })),
+      jobs: jobsOwnedBy(p.number).map((j) => ({
+        title: j.title,
+        named: j.named,
+        access: j.access,
+        members: [...j.members],
+        created: j.created,
+        borrowed: [...j.borrowed],
+        parents: [...j.parents],
+      })),
     }));
 }
 
@@ -2120,6 +2286,9 @@ async function restoreWorkspace() {
       job.named = Boolean(j.named);
       job.access = j.access === 'open' ? 'open' : 'closed';
       job.members = new Set((j.members || []).map(Number));
+      if (j.created) job.created = j.created;
+      job.borrowed = new Set((j.borrowed || []).map(Number));
+      job.parents = new Map((j.parents || []).map(([a, b]) => [Number(a), Number(b)]));
     }
   }
   for (const item of items) {
@@ -2255,6 +2424,7 @@ async function refreshMentions() {
       drawMentions(p, mentionMap.get(p) || [], activity);
       drawOwnLight(p, activity[p.sessionId] || {});
       p.agents = activity[p.sessionId]?.agents || [];
+      p.activity = activity[p.sessionId] || p.activity || null;
       drawAgents(p, p.agents);
     }
     drawStatusLine();
@@ -2269,6 +2439,12 @@ function drawOwnLight(panel, act) {
   const state = !panel.cwd ? '' : !panel.running ? 'off' : act.pending || act.working ? 'working' : 'idle';
   light.className = `own-light ${state}`;
   panel.lightState = state;
+  // A plain message counts as answered once the session has worked on it and stopped.
+  const ask = panel.ask;
+  if (ask?.open && ask.kind === 'message') {
+    if (state === 'working') ask.sawWorking = true;
+    else if (ask.sawWorking || state === 'off') ask.open = false;
+  }
   light.title = { working: 'Claude is working', idle: 'Claude is waiting for you', off: 'This session has ended', '': '' }[state];
 }
 
@@ -3017,6 +3193,20 @@ document.getElementById('peek-open').addEventListener('click', () => peeked && s
 sideList.addEventListener('click', (e) => {
   const action = e.target.closest('[data-action]');
   if (action) return jobAction(Number(action.dataset.job), action.dataset.action, action.dataset.request);
+  // A tool inside an open row shows or hides its commands.
+  const tool = e.target.closest('[data-tool]');
+  if (tool) {
+    openToolKey = openToolKey === tool.dataset.tool ? null : tool.dataset.tool;
+    return drawSidebar();
+  }
+  if (e.target.closest('.map-more')) return;
+  // Clicking a row opens it, and clicking it again closes it.
+  const clicked = e.target.closest('.tree-row');
+  if (clicked && !clicked.classList.contains('agent')) {
+    expandedKey = expandedKey === clicked.dataset.key ? null : clicked.dataset.key;
+    openToolKey = null;
+    drawSidebar();
+  }
   const row = e.target.closest('[data-number]');
   const panel = row && panels.find((p) => p.number === Number(row.dataset.number));
   if (!panel) return;
@@ -3168,6 +3358,8 @@ api.onOpenRequest(async (id, req) => {
     const panel = addPanel(undefined, { quiet: true, inBackground: Boolean(req.background) });
     panel.openedBy = from.number;
     panel.reportMode = req.wait ? 'result' : 'message';
+    // Its line on the map stays lit until it reports back.
+    panel.ask = { from: from.number, open: true, kind: 'task' };
     const job = jobForOpen(from, req.job);
     job.members.add(panel.number);
     // A terminal that is waiting with wait_for_report gets the report through report_back instead of a message.
@@ -3213,6 +3405,7 @@ function takeReport({ from, report }) {
   const text = String(report || '').trim();
   if (!text) throw new Error('Write the report first.');
   panel.report = { text: text.slice(0, 20000), at: Date.now() };
+  if (panel.ask) panel.ask.open = false;
   saveWorkspace();
   drawSidebar();
   wakeReportWaiters();
