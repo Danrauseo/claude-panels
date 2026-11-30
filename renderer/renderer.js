@@ -1040,7 +1040,9 @@ function showUpdate(info) {
 }
 
 async function runUpdate() {
-  if (!updateInfo || updateBtn.disabled) return;
+  if (updateBtn.disabled) return;
+  // Nothing has been found yet, so look on GitHub first, as the menu item does.
+  if (!updateInfo) return checkUpdateNow();
   const notes = updateInfo.notes ? `\n\n${updateInfo.notes.split('\n').slice(0, 14).join('\n')}` : '';
   const ok = confirm(
     `Update Claude Panels from v${updateInfo.current} to v${updateInfo.version}?${notes}\n\n` +
