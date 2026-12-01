@@ -1043,15 +1043,21 @@ ipcMain.handle('update:run', async (_e, workspace, tag) => {
   if (!/^[\w.-]+$/.test(tag || '')) return { error: 'No release was chosen.' };
   updateRunning = true;
   try {
-    // Move the folder's branch forward to the release. This refuses to throw away local changes.
-    // npm rewrites package-lock.json on some Macs, so that one file is put back first.
+    // Move the folder's branch forward to the release.
+    // npm rewrites package-lock.json on some Macs, so that file is put back first. Any other changes
+    // to files in the folder, such as an edited package.json, would stop the merge, so they are put
+    // aside with git stash. Nothing is thrown away: "git stash list" in the folder shows them.
     await runStep(
       'Downloading',
       'Getting the new version from GitHub.',
-      'git checkout -- package-lock.json 2>/dev/null; git fetch --tags --quiet && git merge --ff-only --quiet "refs/tags/$CP_TAG"',
+      'git checkout -- package-lock.json 2>/dev/null; ' +
+        'if [ -n "$(git status --porcelain --untracked-files=no)" ]; then ' +
+        'git stash push --quiet -m "Put aside by Claude Panels before updating to $CP_TAG"; fi; ' +
+        'git fetch --tags --quiet && git merge --ff-only --quiet "refs/tags/$CP_TAG"',
       { CP_TAG: tag }
     );
-    await runStep('Preparing', 'Installing what the new version needs.', 'npm install && (git checkout -- package-lock.json 2>/dev/null; true)');
+    // npm install can rewrite package.json and package-lock.json, which would block the next update.
+    await runStep('Preparing', 'Installing what the new version needs.', 'npm install && (git checkout -- package.json package-lock.json 2>/dev/null; true)');
     await runStep('Building', 'Takes a few minutes. The first time, macOS asks for your password.', 'npm run dist');
 
     if (!app.isPackaged) {
