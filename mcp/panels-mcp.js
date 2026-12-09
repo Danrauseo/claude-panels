@@ -198,6 +198,49 @@ const TOOLS = [
     },
   },
   {
+    name: 'schedule_task',
+    description:
+      'Schedule a task for later, once or on a repeating schedule. When it is due, Claude Panels reminds the user. ' +
+      'If they accept, the app opens a new terminal in the harness or folder you chose and gives it your prompt. ' +
+      'Nothing runs without their yes. Before you call this, ask the user with the AskUserQuestion tool for ' +
+      'anything they have not already told you: what the task is, which harness or folder it should run in (call ' +
+      'list_harnesses to offer choices), the exact prompt, and when it runs, once or repeating. The app then shows ' +
+      'the user the details, and saves the task only if they press Save. Call list_scheduled_tasks first so you do ' +
+      'not schedule the same task twice. The user edits or cancels tasks on the Scheduled tasks page in Settings, ' +
+      'and you cannot. The prompt is all the new session will get, so write it as a complete task, with the ' +
+      'context it needs, because it cannot see your conversation.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'A short name for the task, shown on the reminder, such as "Weekly pipeline review".' },
+        prompt: { type: 'string', description: 'The exact prompt to give the new session when the user accepts.' },
+        harness: { type: 'string', description: 'The name of a saved harness from list_harnesses.' },
+        folder: { type: 'string', description: 'A folder path, if the task does not belong to a saved harness.' },
+        repeat: {
+          type: 'string',
+          enum: ['once', 'daily', 'weekdays', 'weekly', 'monthly'],
+          description: 'How often it runs. weekdays means Monday to Friday.',
+        },
+        time: { type: 'string', description: 'The time of day on the 24-hour clock, such as "09:00", in the Mac\'s time zone.' },
+        date: { type: 'string', description: 'For repeat "once": the date, such as "2026-12-14".' },
+        days: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'For repeat "weekly": the days, such as ["monday", "thursday"].',
+        },
+        day_of_month: { type: 'number', description: 'For repeat "monthly": the day of the month, 1 to 31. A shorter month uses its last day.' },
+      },
+      required: ['title', 'prompt', 'repeat', 'time'],
+    },
+  },
+  {
+    name: 'list_scheduled_tasks',
+    description:
+      'List the scheduled tasks saved in Claude Panels: what each does, its harness, its schedule, when it next ' +
+      'runs and which session created it. Read only.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
     name: 'wrap_up_job',
     description:
       'Close the terminals in one of your jobs once they have all finished and reported back to you. A ' +
@@ -467,6 +510,32 @@ async function openTerminal(args) {
   return `Opened terminal ${r.number} (${r.name}) in ${r.folder}, in the job "${r.job}".${where} It has started on the task and ${how} Tell the user you opened terminal ${r.number} and why.`;
 }
 
+async function scheduleTask(args) {
+  const schedule = { repeat: args.repeat, time: args.time, date: args.date, days: args.days, day: args.day_of_month };
+  // The app waits for the user to press Save or Don't save, so this can take a few minutes.
+  const t = await askApp('/schedule', { from: SELF, title: args.title, prompt: args.prompt, harness: args.harness, folder: args.folder, schedule }, 290000);
+  return `The user saved the scheduled task "${t.title}". ${t.scheduleText}, in ${t.harness || t.folder}. It next runs ${t.nextRunText}. When it is due, the app reminds them, and it runs only if they accept. They can edit or cancel it on the Scheduled tasks page in Settings.`;
+}
+
+async function listScheduledTasks() {
+  const { tasks } = await askApp('/schedules');
+  if (!tasks.length) return 'There are no scheduled tasks.';
+  return tasks
+    .map((t) => {
+      const state =
+        t.status === 'finished'
+          ? `Finished: ${t.finished.how}.`
+          : t.pending
+            ? 'Waiting for the user to answer its reminder.'
+            : t.snoozedUntil
+              ? `Snoozed until ${t.snoozedText}.`
+              : `Next run ${t.nextRunText}.`;
+      const by = t.createdBy ? ` Created by ${t.createdBy.name} on ${t.createdText}.` : '';
+      return `- "${t.title}": ${t.scheduleText}, in ${t.harness || t.folder}. ${state}${by}\n  Prompt: ${t.prompt.slice(0, 300)}${t.prompt.length > 300 ? '…' : ''}`;
+    })
+    .join('\n');
+}
+
 // Asks the app about once a minute until every terminal has reported or the time runs out. Each ask
 // is short, so no connection has to stay open for long.
 async function waitForReport(args) {
@@ -501,6 +570,8 @@ async function callTool(name, args) {
   if (name === 'list_harnesses') return listHarnesses();
   if (name === 'open_terminal') return openTerminal(args);
   if (name === 'wait_for_report') return waitForReport(args);
+  if (name === 'schedule_task') return scheduleTask(args);
+  if (name === 'list_scheduled_tasks') return listScheduledTasks();
   if (name === 'ask_advisor') return askAdvisor(args);
   if (name === 'report_back') {
     const r = await askApp('/report', { from: SELF, report: args.report });

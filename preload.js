@@ -33,4 +33,12 @@ contextBridge.exposeInMainWorld('panelsApi', {
   openResult: (id, result) => ipcRenderer.send('panels:open-result', id, result),
   onAppRequest: (fn) => ipcRenderer.on('panels:app-request', (_e, id, kind, payload) => fn(id, kind, payload)),
   appResult: (id, result) => ipcRenderer.send('panels:app-result', id, result),
+
+  listTasks: () => ipcRenderer.invoke('tasks:list'),
+  pendingTasks: () => ipcRenderer.invoke('tasks:pending'),
+  resolveTask: (id, action, snooze) => ipcRenderer.invoke('tasks:resolve', id, action, snooze),
+  updateTask: (id, details) => ipcRenderer.invoke('tasks:update', id, details),
+  removeTask: (id) => ipcRenderer.invoke('tasks:remove', id),
+  onTasksDue: (fn) => ipcRenderer.on('tasks:due', (_e, list) => fn(list)),
+  onTasksChanged: (fn) => ipcRenderer.on('tasks:changed', () => fn()),
 });

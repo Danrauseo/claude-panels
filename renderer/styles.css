@@ -989,3 +989,123 @@ body > .approval-card { position: fixed; }
 .job-request { display: flex; flex-direction: column; gap: 7px; margin: 2px 0 0 17px; padding: 8px 9px; border-radius: 8px; background: rgba(227, 161, 59, 0.09); border: 1px solid rgba(227, 161, 59, 0.35); font-size: 11.5px; white-space: normal; }
 .job-request-text { line-height: 1.4; }
 .job-request-buttons { display: flex; gap: 6px; }
+
+/* ---------- Scheduled task reminders ---------- */
+
+.reminder-stack {
+  position: fixed;
+  top: 86px;
+  right: 14px;
+  width: min(370px, calc(100% - 28px));
+  max-height: calc(100vh - 130px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 9;
+}
+.reminder-stack:empty { display: none; }
+.sidebar-open .reminder-stack { right: 300px; }
+.reminder-card {
+  background: rgba(20, 24, 34, 0.94);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--map-ask);
+  border-radius: 10px;
+  padding: 10px 12px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  font-size: 11.5px;
+  animation: reminder-in 0.22s ease-out;
+  transition: opacity 0.2s, transform 0.2s;
+}
+.reminder-card.confirm { border-color: var(--accent); }
+.reminder-card.swapped { border-color: var(--border-strong); }
+.reminder-card.swapped > * { animation: reminder-swap 0.25s ease-out; }
+.reminder-card.leaving { opacity: 0; transform: translateX(16px); }
+.reminder-card .approval-head { color: var(--map-asktext); }
+.reminder-card.confirm .approval-head, .reminder-card.swapped .approval-head { color: var(--accent-text); }
+.reminder-card .approval-head .harness { font-size: 10px; }
+.reminder-card .approval-head .link-btn { margin-left: auto; }
+.reminder-title { color: var(--text); font-weight: 600; font-size: 13px; margin: 2px 0 3px; }
+.reminder-meta { color: var(--muted); }
+.reminder-note { color: var(--faint); margin-top: 6px; }
+.reminder-prompt {
+  margin-top: 6px;
+  color: var(--text);
+  white-space: pre-wrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.reminder-prompt.full {
+  display: block;
+  max-height: 150px;
+  overflow-y: auto;
+  background: var(--btn);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.reminder-buttons { display: flex; gap: 6px; margin-top: 9px; align-items: center; }
+.reminder-buttons .btn { height: 26px; padding: 0 10px; font-size: 11.5px; }
+.reminder-error { color: var(--map-wrong); margin-top: 6px; }
+.reminder-error[hidden] { display: none; }
+.split-btn { position: relative; display: flex; }
+.split-btn > .btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.split-btn > .split-arrow { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: none; padding: 0 6px; display: flex; align-items: center; }
+.split-arrow svg { width: 10px; height: 10px; }
+.snooze-menu {
+  position: fixed;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 4px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  z-index: 10;
+}
+.snooze-menu[hidden] { display: none; }
+.snooze-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  background: none;
+  border: none;
+  border-radius: 5px;
+  padding: 5px 8px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.snooze-item:hover { background: var(--hover); }
+@keyframes reminder-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@keyframes reminder-swap { from { opacity: 0; } to { opacity: 1; } }
+
+/* ---------- The Scheduled tasks page ---------- */
+
+.task-list { display: flex; flex-direction: column; }
+.task-row { padding: 10px 2px; border-bottom: 1px solid var(--border); }
+.task-row.finished { opacity: 0.65; }
+.task-top { display: flex; align-items: center; gap: 8px; }
+.task-title { font-weight: 600; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-top .harness {
+  font: 600 10px "SF Mono", Menlo, monospace;
+  padding: 1px 7px;
+  border-radius: 9px;
+  color: hsl(var(--hue, 220), 70%, 82%);
+  background: hsla(var(--hue, 220), 55%, 35%, 0.35);
+  border: 1px solid hsla(var(--hue, 220), 60%, 55%, 0.45);
+  white-space: nowrap;
+}
+.task-top .link-btn { font-size: 11.5px; }
+.task-top .link-btn:first-of-type { margin-left: auto; }
+.link-btn.danger { color: var(--map-wrong); }
+.task-meta { color: var(--muted); margin-top: 3px; }
+.task-by { color: var(--faint); font-size: 11.5px; margin-top: 1px; }
+.task-prompt { color: var(--muted); font-size: 11.5px; margin-top: 4px; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.task-group { margin-top: 16px; font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: 0.04em; }
+.task-edit { padding: 12px 2px; border-bottom: 1px solid var(--border); }
+.task-edit .field select { width: 240px; }
+.task-edit .field input[type="text"] { width: 100%; }
+.task-edit .field input[type="date"], .task-edit .field input[type="time"] { width: 160px; }
+.task-days { display: flex; gap: 10px; flex-wrap: wrap; }
+.task-day { display: flex; gap: 4px; align-items: center; font-weight: 400 !important; }

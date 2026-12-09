@@ -114,6 +114,7 @@
       <div class="settings-body">
         <nav class="settings-nav" id="settings-nav">
           <button type="button" data-page="harnesses">Harnesses</button>
+          <button type="button" data-page="tasks">Scheduled tasks</button>
           <button type="button" data-page="files">Files</button>
           <button type="button" data-page="sessions">Sessions</button>
           <button type="button" data-page="display">Display</button>
@@ -128,6 +129,11 @@
               <button type="button" id="harness-add-btn" class="btn">Choose folder and add</button>
             </div>
             <div id="harness-suggest" class="harness-suggest" hidden></div>
+          </section>
+
+          <section class="settings-page" data-page="tasks">
+            <p class="page-intro">Ask Claude in any terminal to schedule a task. When one is due, Panels reminds you, and it runs only if you accept. This is the only place to edit or delete a task.</p>
+            <div class="task-list" id="task-list"></div>
           </section>
 
           <section class="settings-page" data-page="files">

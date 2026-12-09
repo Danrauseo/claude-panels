@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, clipboard, Notification, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -8,6 +8,7 @@ const { execFile, spawn } = require('child_process');
 const http = require('http');
 const { describeTool, resultText } = require('./lib/transcript');
 const worklog = require('./lib/worklog');
+const { createTaskStore } = require('./lib/tasks');
 
 // A separate settings folder can be set for testing, so a test copy never touches the installed app's settings.
 if (process.env.CLAUDE_PANELS_PROFILE) app.setPath('userData', process.env.CLAUDE_PANELS_PROFILE);
@@ -146,6 +147,9 @@ function panelsPrompt(number, name) {
     'Use it when part of the work belongs in a different harness or folder, or when a separate piece of work can ' +
     'run alongside yours. Do not use it for small tasks you can do yourself. Call list_harnesses first to choose ' +
     'where it should run, and tell the user which terminal you opened and why.\n\n' +
+    'When the user wants something done later or on a repeating schedule, use the panels schedule_task tool. ' +
+    'When it is due, the app reminds the user, and if they accept, it opens a new terminal in that harness with ' +
+    'the prompt. It never runs without their yes.\n\n' +
     'The user often works in another terminal while you work, and the app shows your AskUserQuestion questions ' +
     'there as a card they can answer with one click. Plain questions in your replies do not appear there. So ' +
     'whenever you need the user to approve something, confirm a step or choose between options before you carry ' +
@@ -367,6 +371,20 @@ function placesForClaude() {
   };
 }
 
+// Works out the folder from a saved harness name or a folder path.
+function findPlace(harness, folder) {
+  if (harness) {
+    const want = String(harness).replace(/^\//, '').toLowerCase();
+    const h = settings.harnesses.find((x) => x.name.toLowerCase() === want);
+    if (h) return { folder: h.path, harness: h.name };
+    if (!folder) throw new Error(`There is no harness called "${harness}". Call list_harnesses to see the harnesses and folders.`);
+  }
+  if (!folder) throw new Error('Choose a harness or a folder. Call list_harnesses to see them.');
+  const dir = path.resolve(String(folder).replace(/^~(?=$|\/)/, os.homedir()));
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`That folder does not exist: ${dir}`);
+  return { folder: dir, harness: null };
+}
+
 async function openForClaude({ from, task, harness, folder, background, wait, job }) {
   task = String(task || '').trim();
   if (!task) throw new Error('Give the new terminal a task.');
@@ -386,24 +404,7 @@ async function openForClaude({ from, task, harness, folder, background, wait, jo
     throw new Error(`${MAX_OPENS} terminals were opened in the last ten minutes, which is the most allowed. Ask the user first.`);
   }
 
-  // Work out the folder from a saved harness name or a folder path.
-  let dir = null;
-  let harnessName = null;
-  if (harness) {
-    const want = String(harness).replace(/^\//, '').toLowerCase();
-    const h = settings.harnesses.find((x) => x.name.toLowerCase() === want);
-    if (h) {
-      dir = h.path;
-      harnessName = h.name;
-    } else if (!folder) {
-      throw new Error(`There is no harness called "${harness}". Call list_harnesses to see the harnesses and folders.`);
-    }
-  }
-  if (!dir) {
-    if (!folder) throw new Error('Choose a harness or a folder. Call list_harnesses to see them.');
-    dir = path.resolve(String(folder).replace(/^~(?=$|\/)/, os.homedir()));
-    if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`That folder does not exist: ${dir}`);
-  }
+  const { folder: dir, harness: harnessName } = findPlace(harness, folder);
   if (!win || win.isDestroyed()) throw new Error('The Claude Panels window is not open.');
 
   openTimes.push(Date.now());
@@ -448,6 +449,70 @@ async function askWindow(kind, payload, timeoutMs = 30000) {
 }
 ipcMain.on('panels:app-result', (_e, id, result) => windowWaiting.get(id)?.(result || {}));
 
+// ---------- Scheduled tasks ----------
+
+// Any Claude session can ask to schedule a task with the schedule_task tool. The user sees the details on a
+// card and the task is saved only if they press Save. When a task is due, the window shows a reminder, and
+// a Mac notification says so if the user is not looking at the window. Only the user's Accept opens a
+// terminal for it. Tasks can be edited or deleted only on the Scheduled tasks page in Settings.
+let taskStore = null;
+const taskFile = () => path.join(app.getPath('userData'), 'scheduled-tasks.json');
+
+async function scheduleForClaude({ from, title, prompt, harness, folder, schedule }) {
+  const requester = openPanelsList().find((p) => p.number === Number(from));
+  if (!requester) throw new Error('Only a terminal that is open in Claude Panels can schedule a task.');
+  const place = findPlace(harness, folder);
+  const draft = taskStore.draft({ title, prompt, schedule }, place, {
+    number: requester.number,
+    name: requester.name,
+    title: requester.title || null,
+    sessionId: requester.sessionId || null,
+  });
+  const answer = await askWindow('schedule-confirm', draft, 280000);
+  if (!answer.saved) throw new Error('The user chose not to save this scheduled task. Ask them what to change.');
+  const task = taskStore.add(draft);
+  send('tasks:changed');
+  return task;
+}
+
+function checkTasks() {
+  if (!taskStore) return;
+  const fresh = taskStore.check();
+  if (!fresh.length) return;
+  send('tasks:due', taskStore.pending());
+  send('tasks:changed');
+  // The Mac notification is only for when the user is not looking at the window.
+  if (win && !win.isDestroyed() && win.isFocused()) return;
+  if (!Notification.isSupported()) return;
+  const n = new Notification({
+    title: fresh.length === 1 ? fresh[0].title : `${fresh.length} scheduled tasks`,
+    body: fresh.length === 1 ? 'Task ready to run. Go to Panels to accept it.' : 'Tasks ready to run. Go to Panels to accept them.',
+  });
+  n.on('click', () => {
+    if (!win) createWindow();
+    win.show();
+    win.focus();
+  });
+  n.show();
+}
+
+ipcMain.handle('tasks:list', () => taskStore.list());
+ipcMain.handle('tasks:pending', () => taskStore.pending());
+ipcMain.handle('tasks:resolve', (_e, id, action, snooze) => {
+  const task = taskStore.resolve(id, action, snooze);
+  send('tasks:changed');
+  return task;
+});
+ipcMain.handle('tasks:update', (_e, id, details) => {
+  const task = taskStore.update(id, details, findPlace(details.harness, details.folder));
+  send('tasks:changed');
+  return task;
+});
+ipcMain.handle('tasks:remove', (_e, id) => {
+  taskStore.remove(id);
+  send('tasks:changed');
+});
+
 function startControlServer() {
   const token = crypto.randomBytes(24).toString('hex');
   const server = http.createServer(async (req, res) => {
@@ -465,6 +530,8 @@ function startControlServer() {
       const args = body ? JSON.parse(body) : {};
       if (req.url === '/places') return reply(200, placesForClaude());
       if (req.url === '/open') return reply(200, await openForClaude(args));
+      if (req.url === '/schedule') return reply(200, await scheduleForClaude(args));
+      if (req.url === '/schedules') return reply(200, { tasks: taskStore.list() });
       // A gate question waits for the user, so it has longer to answer.
       if (req.url === '/gate') return reply(200, await askWindow('gate', args, 280000));
       if (req.url === '/job') return reply(200, await askWindow('job', args));
@@ -1130,6 +1197,7 @@ function buildMenu() {
         { label: 'Show Background Sessions', accelerator: 'CmdOrCtrl+J', click: () => send('menu:sidebar') },
         { label: 'Move Panel to the Background or Back', accelerator: 'CmdOrCtrl+B', click: () => send('menu:to-background') },
         { label: 'Move Odd Panel to Bottom or Side', accelerator: 'CmdOrCtrl+L', click: () => send('menu:layout') },
+        { label: 'Scheduled Tasks', click: () => send('menu:tasks') },
         { label: 'Settings', accelerator: 'CmdOrCtrl+,', click: () => send('menu:settings') },
       ],
     },
@@ -1212,9 +1280,16 @@ function createWindow() {
 app.whenReady().then(() => {
   settings = loadSettings();
   writeRegistry([]); // nothing is open yet
+  taskStore = createTaskStore({ file: taskFile() });
   startControlServer();
   buildMenu();
   createWindow();
+  // Reminders are checked every 30 seconds, when the window has loaded, and when the Mac wakes up, so
+  // anything missed while the Mac slept or the app was closed shows straight away.
+  win.webContents.once('did-finish-load', () => setTimeout(checkTasks, 1500));
+  setInterval(checkTasks, 30000);
+  powerMonitor.on('resume', () => setTimeout(checkTasks, 3000));
+  powerMonitor.on('unlock-screen', checkTasks);
   // Look for updates shortly after starting, then every six hours.
   const announce = async () => {
     const update = await checkForUpdate();

@@ -1277,8 +1277,9 @@ function treeNodes() {
     return key;
   };
 
-  // Each job with members gets a card, listed in place of its owner's row.
-  const cards = [...jobs.values()].filter((j) => panels.some((p) => p.number === j.owner && p.cwd) && jobMembers(j).length);
+  // Each job with members gets a card, listed in place of its owner's row. A scheduled task's job has a
+  // card from the start, because its terminal is the job's own terminal.
+  const cards = [...jobs.values()].filter((j) => panels.some((p) => p.number === j.owner && p.cwd) && (jobMembers(j).length || j.scheduled));
   const inJob = new Set(cards.flatMap((j) => jobMembers(j).map((p) => p.number)));
   const cardsOf = (n) => cards.filter((j) => j.owner === n).sort((a, b) => a.id - b.id);
 
@@ -1433,6 +1434,7 @@ function drawSidebar() {
   document.getElementById('side-count').textContent = String(bg.length + agentCount);
   sideBtn.classList.toggle('on', sidebarOpen);
   sidebar.hidden = !sidebarOpen;
+  document.body.classList.toggle('sidebar-open', sidebarOpen); // reminder cards move left of the sidebar
   if (sidebar.hidden) return;
 
   const nodes = treeNodes();
@@ -1601,15 +1603,19 @@ function sharedMembers(job) {
   return jobMembers(job).filter((p) => job.borrowed?.has(p.number) || jobsWith(p.number).some((o) => o !== job));
 }
 
-function jobProgress(job) {
+// A scheduled task's job also counts its own terminal, which wrap up closes too. When that terminal wraps up
+// its own job through Claude, it stays open, so it is not counted.
+function jobProgress(job, withOwner = Boolean(job.scheduled)) {
   const members = jobMembers(job);
   const shared = new Set(sharedMembers(job));
+  const own = withOwner ? panels.find((p) => p.number === job.owner && p.cwd) : null;
+  const counted = own ? [own, ...members] : members;
   const isWorking = (p) => p.running && p.lightState === 'working' && !p.needsApproval;
   const isAsking = (p) => p.running && p.needsApproval;
-  const working = members.filter(isWorking).length;
-  const asking = members.filter(isAsking).length + job.requests.length;
+  const working = counted.filter(isWorking).length;
+  const asking = counted.filter(isAsking).length + job.requests.length;
   // Wrap up is ready when the terminals it would close have finished. Shared ones stay open, so they do not count.
-  const toClose = members.filter((p) => !shared.has(p));
+  const toClose = counted.filter((p) => !shared.has(p));
   const busy = toClose.filter(isWorking).length + toClose.filter(isAsking).length + job.requests.length;
   const text = job.wrapping
     ? 'Wrapping up'
@@ -1618,7 +1624,7 @@ function jobProgress(job) {
       : working
         ? `${working} working`
         : 'All finished';
-  return { members, shared: shared.size, working, asking, busy, text, ready: !job.wrapping && members.length > 0 && busy === 0 };
+  return { members, shared: shared.size, working, asking, busy, text, ready: !job.wrapping && counted.length > 0 && busy === 0 };
 }
 
 function endJob(id) {
@@ -1887,7 +1893,8 @@ function jobToWrapUp(from, name) {
 // The owner's panel stays open. Conversations are kept, so ⌘K can resume them.
 async function wrapUpJob(job, { byClaude = false } = {}) {
   if (job.wrapping) throw new Error('The job is already being wrapped up.');
-  const progress = jobProgress(job);
+  const closeOwner = Boolean(job.scheduled) && !byClaude;
+  const progress = jobProgress(job, closeOwner);
   if (!progress.ready) {
     const words = `sessions that are still working or waiting for the user`;
     if (byClaude) throw new Error(`Not wrapped up, because "${job.title}" has ${words}. Wait until they have finished.`);
@@ -1917,6 +1924,12 @@ async function wrapUpJob(job, { byClaude = false } = {}) {
       closed++;
     }
     await new Promise((r) => setTimeout(r, 420));
+  }
+  // A scheduled task's own terminal closes last, which also ends the job.
+  const own = closeOwner && panels.find((p) => p.number === job.owner && p.cwd);
+  if (own) {
+    closePanel(own, { confirmed: true });
+    closed++;
   }
   job.wrapping = false;
   endJob(job.id);
@@ -2094,6 +2107,7 @@ function currentWorkspace() {
         created: j.created,
         borrowed: [...j.borrowed],
         parents: [...j.parents],
+        scheduled: j.scheduled || null,
       })),
     }));
 }
@@ -2125,6 +2139,7 @@ async function restoreWorkspace() {
       if (j.created) job.created = j.created;
       job.borrowed = new Set((j.borrowed || []).map(Number));
       job.parents = new Map((j.parents || []).map(([a, b]) => [Number(a), Number(b)]));
+      job.scheduled = j.scheduled || null;
     }
   }
   for (const item of items) {
@@ -2839,6 +2854,7 @@ const settingsNav = document.getElementById('settings-nav');
 let settingsPage = 'harnesses';
 function showSettingsPage(name) {
   settingsPage = name;
+  if (name === 'tasks') drawTaskList();
   settingsNav.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.page === name));
   form.querySelectorAll('.settings-page').forEach((s) => (s.hidden = s.dataset.page !== name));
 }
@@ -2961,6 +2977,7 @@ api.onAppRequest(async (id, kind, payload) => {
     else if (kind === 'wrap-up') api.appResult(id, await wrapUpJob(jobToWrapUp(payload.from, payload.job), { byClaude: true }));
     else if (kind === 'report') api.appResult(id, takeReport(payload));
     else if (kind === 'reports') api.appResult(id, await waitForReports(payload));
+    else if (kind === 'schedule-confirm') api.appResult(id, await confirmSchedule(payload));
     else api.appResult(id, { error: 'Unknown request.' });
   } catch (err) {
     api.appResult(id, { error: err.message });
@@ -3012,6 +3029,7 @@ api.onMenu('to-background', () => focused && toggleBackground(focused));
 api.onMenu('stack', toggleStack);
 api.onMenu('restore', restoreWorkspace);
 api.onMenu('settings', openSettings);
+api.onMenu('tasks', () => openSettings('tasks'));
 
 // ⌘1 to ⌘9 jump to that terminal, showing it if a filter hides it. In the stack view they open a harness.
 window.addEventListener('keydown', (e) => {
@@ -3274,4 +3292,411 @@ function showOpenedNotice(from, panel, task) {
   box.append(head, text);
   document.body.append(box);
   setTimeout(() => box.remove(), 30000);
+}
+
+// ---------- Scheduled tasks ----------
+
+// Any Claude session can schedule a task with the panels schedule_task tool. The app checks the clock and,
+// when a task is due, a reminder card appears here. Accept opens the task's harness in a new background
+// terminal with the saved prompt, as a job of its own. Snooze and Skip only answer this one reminder.
+// Editing and deleting happen only on the Scheduled tasks page in Settings.
+
+const SNOOZE_CHOICES = [
+  ['15 minutes', 15],
+  ['1 hour', 60],
+  ['3 hours', 180],
+  ['Tomorrow at 9am', 'tomorrow'],
+];
+const reminderStack = el('div', 'reminder-stack');
+document.body.append(reminderStack);
+const reminderCards = new Map(); // task id -> card
+
+// Electron puts "Error invoking remote method ..." in front of errors from the main process.
+const plainError = (err) => String(err?.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+
+function harnessPill(label) {
+  const x = el('span', 'harness', label);
+  x.style.setProperty('--hue', harnessColour(label));
+  return x;
+}
+
+const taskPlace = (t) => t.harness || baseName(t.folder);
+
+function cardHead(label, { onClose = null, pill = null } = {}) {
+  const head = el('div', 'approval-head');
+  head.append(el('span', null, label));
+  if (pill) head.append(harnessPill(pill));
+  if (onClose) {
+    const close = el('button', 'link-btn', '×');
+    close.title = 'Dismiss';
+    close.addEventListener('click', onClose);
+    head.append(close);
+  }
+  return head;
+}
+
+function removeReminder(id) {
+  const card = reminderCards.get(id);
+  reminderCards.delete(id);
+  if (!card) return;
+  card.menu?.remove();
+  card.classList.add('leaving');
+  setTimeout(() => card.remove(), 220);
+}
+
+// Shows a card for each task that is waiting for an answer, and takes away cards that were answered elsewhere.
+function drawReminders(list) {
+  const ids = new Set(list.map((t) => t.id));
+  for (const [id, card] of reminderCards) if (!ids.has(id) && !card.dataset.state) removeReminder(id);
+  for (const t of list) {
+    let card = reminderCards.get(t.id);
+    if (card?.dataset.state) continue; // already answered here, showing its result
+    const sig = JSON.stringify([t.pending, t.title, t.prompt, t.scheduleText, t.harness]);
+    if (card?.dataset.sig === sig) continue; // nothing new, so an open snooze menu stays open
+    if (!card) {
+      card = el('div', 'reminder-card');
+      reminderCards.set(t.id, card);
+      reminderStack.append(card);
+    }
+    card.dataset.sig = sig;
+    fillReminder(card, t);
+  }
+}
+
+function fillReminder(card, t) {
+  card.replaceChildren();
+  card.menu?.remove();
+  const head = cardHead('Scheduled task ready', { pill: taskPlace(t) });
+  card.append(head, el('div', 'reminder-title', t.title));
+  const missed = t.pending?.missed > 1 ? ` It was due ${t.pending.missed} times while you were away.` : '';
+  card.append(el('div', 'reminder-meta', `${t.scheduleText}.${missed}`));
+  const prompt = el('div', 'reminder-prompt', t.prompt);
+  prompt.title = t.prompt;
+  card.append(prompt);
+  const error = el('div', 'reminder-error');
+  error.hidden = true;
+
+  const buttons = el('div', 'reminder-buttons');
+  const accept = el('button', 'btn primary', 'Accept');
+  accept.type = 'button';
+  accept.title = `Open ${taskPlace(t)} in a new background terminal and give it this prompt.`;
+
+  // Snooze: the main part snoozes for an hour, and the arrow opens the other times.
+  const snooze = el('div', 'split-btn');
+  const snoozeMain = el('button', 'btn', 'Snooze 1 hour');
+  snoozeMain.type = 'button';
+  const snoozeMore = el('button', 'btn split-arrow');
+  snoozeMore.type = 'button';
+  snoozeMore.title = 'Choose how long to snooze';
+  snoozeMore.innerHTML = '<svg viewBox="0 0 10 10"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  // The menu sits on the page itself, so the edge of the card and of the list of cards cannot cut it off.
+  const menu = el('div', 'snooze-menu');
+  menu.hidden = true;
+  document.body.append(menu);
+  card.menu = menu;
+  for (const [label, value] of SNOOZE_CHOICES) {
+    const item = el('button', 'snooze-item', label);
+    item.type = 'button';
+    item.addEventListener('click', () => answer('snooze', value));
+    menu.append(item);
+  }
+  snoozeMain.addEventListener('click', () => answer('snooze', 60));
+  snoozeMore.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const r = snooze.getBoundingClientRect();
+    menu.style.top = `${r.bottom + 4}px`;
+    menu.style.left = `${r.left}px`;
+    menu.style.minWidth = `${r.width}px`;
+    menu.hidden = !menu.hidden;
+  });
+  snooze.append(snoozeMain, snoozeMore);
+
+  const skip = el('button', 'btn', 'Skip this time');
+  skip.type = 'button';
+  skip.title = t.schedule.repeat === 'once' ? 'Do not run it. It will not remind you again.' : 'Do not run it this time. It still runs next time.';
+  buttons.append(accept, snooze, skip);
+  card.append(buttons, error);
+
+  const busy = (on) => [accept, snoozeMain, snoozeMore, skip].forEach((b) => (b.disabled = on));
+  const fail = (err) => {
+    busy(false);
+    error.textContent = plainError(err);
+    error.hidden = false;
+  };
+
+  async function answer(action, value) {
+    menu.hidden = true;
+    busy(true);
+    try {
+      const done = await api.resolveTask(t.id, action, value);
+      showAnswered(card, t, action === 'snooze' ? `Snoozed until ${done.snoozedText}.` : t.schedule.repeat === 'once' ? 'Skipped. It will not remind you again.' : `Skipped this time. It next runs ${done.nextRunText}.`);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  accept.addEventListener('click', async () => {
+    busy(true);
+    try {
+      const panel = await openScheduledTask(t);
+      await api.resolveTask(t.id, 'accept');
+      showAccepted(card, t, panel);
+    } catch (err) {
+      fail(err);
+    }
+  });
+}
+
+// The card changes in place to say what happened, then goes away by itself.
+function showAnswered(card, t, text) {
+  card.dataset.state = 'answered';
+  card.menu?.remove();
+  card.replaceChildren(cardHead(t.title, { onClose: () => removeReminder(t.id) }), el('div', 'reminder-meta', text));
+  card.classList.add('swapped');
+  setTimeout(() => removeReminder(t.id), 6000);
+}
+
+function showAccepted(card, t, panel) {
+  card.dataset.state = 'accepted';
+  card.menu?.remove();
+  const head = cardHead('Scheduled task accepted', { onClose: () => removeReminder(t.id), pill: taskPlace(t) });
+  const go = el('button', 'btn primary', 'Go to terminal');
+  go.type = 'button';
+  go.addEventListener('click', () => {
+    removeReminder(t.id);
+    if (panels.includes(panel)) showPanel(panel);
+  });
+  const buttons = el('div', 'reminder-buttons');
+  buttons.append(go);
+  card.replaceChildren(
+    head,
+    el('div', 'reminder-title', t.title),
+    el('div', 'reminder-meta', `Running in terminal ${panel.number} in the background, as its own job.`),
+    buttons
+  );
+  card.classList.add('swapped');
+  setTimeout(() => removeReminder(t.id), 60000);
+}
+
+// Opens the task's harness in a new background terminal, with the saved prompt, as a job of its own.
+async function openScheduledTask(t) {
+  if (!(await api.folderExists(t.folder))) {
+    throw new Error(`The folder for this task no longer exists: ${t.folder}. Edit the task in Settings, Scheduled tasks.`);
+  }
+  const panel = addPanel(undefined, { quiet: true, inBackground: true });
+  const job = newJob(panel, t.title);
+  job.scheduled = t.id;
+  const firstMessage =
+    `The user has just accepted a scheduled task in Claude Panels called "${t.title}", and this terminal was opened for it. ` +
+    'Do the task below. Before you send, post or publish anything, or change anything outside this folder, ask the user ' +
+    `with AskUserQuestion first.\n\nTask:\n${t.prompt}`;
+  await launch(panel, t.folder, { title: t.title, harnessName: t.harness, firstMessage });
+  if (panel.ptyId === null) {
+    closePanel(panel, { confirmed: true });
+    throw new Error('The new terminal could not start Claude.');
+  }
+  saveWorkspace();
+  drawStatusLine();
+  return panel;
+}
+
+// The card that asks the user before a task is saved. Nothing is saved without Save.
+function confirmSchedule(t) {
+  return new Promise((resolve) => {
+    const card = el('div', 'reminder-card confirm');
+    const head = cardHead(`${t.createdBy?.name || 'A session'} wants to schedule a task`, { pill: taskPlace(t) });
+    card.append(head, el('div', 'reminder-title', t.title));
+    card.append(el('div', 'reminder-meta', `${t.scheduleText}. It first runs ${t.nextRunText}.`));
+    const prompt = el('div', 'reminder-prompt full', t.prompt);
+    card.append(prompt);
+    card.append(el('div', 'reminder-note', 'It only runs if you accept its reminder. You can edit or delete it later in Settings, Scheduled tasks.'));
+    const buttons = el('div', 'reminder-buttons');
+    const save = el('button', 'btn primary', 'Save');
+    const no = el('button', 'btn', "Don't save");
+    save.type = no.type = 'button';
+    buttons.append(save, no);
+    card.append(buttons);
+    reminderStack.prepend(card);
+    const finish = (saved) => {
+      clearTimeout(timer);
+      card.classList.add('leaving');
+      setTimeout(() => card.remove(), 220);
+      resolve({ saved });
+    };
+    // The app stops waiting after a few minutes, so the card goes too.
+    const timer = setTimeout(() => finish(false), 270000);
+    save.addEventListener('click', () => finish(true));
+    no.addEventListener('click', () => finish(false));
+  });
+}
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.split-btn, .snooze-menu')) document.querySelectorAll('.snooze-menu').forEach((m) => (m.hidden = true));
+});
+api.onTasksDue(drawReminders);
+api.pendingTasks().then(drawReminders);
+
+// ---------- The Scheduled tasks page in Settings ----------
+
+const taskList = document.getElementById('task-list');
+let editingTask = null; // the id of the task being edited, so a refresh does not throw the edit away
+
+api.onTasksChanged(() => {
+  if (settingsDialog.open && settingsPage === 'tasks' && !editingTask) drawTaskList();
+});
+
+function taskState(t) {
+  if (t.status === 'finished') return `Finished: ${t.finished.how} on ${new Date(t.finished.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}.`;
+  if (t.pending) return 'Waiting for you to answer its reminder.';
+  if (t.snoozedUntil) return `Snoozed until ${t.snoozedText}.`;
+  return t.nextRunText ? `Next run ${t.nextRunText}.` : 'It has no more runs.';
+}
+
+async function drawTaskList() {
+  editingTask = null;
+  const tasks = await api.listTasks();
+  taskList.replaceChildren();
+  if (!tasks.length) {
+    taskList.append(el('p', 'note', 'No scheduled tasks yet. Ask Claude in any terminal to schedule one.'));
+    return;
+  }
+  const active = tasks.filter((t) => t.status !== 'finished').sort((a, b) => Boolean(b.pending) - Boolean(a.pending) || (a.snoozedUntil || a.nextRun || 0) - (b.snoozedUntil || b.nextRun || 0));
+  const finished = tasks.filter((t) => t.status === 'finished').sort((a, b) => b.finished.at - a.finished.at);
+  for (const t of active) taskList.append(taskRow(t));
+  if (finished.length) {
+    taskList.append(el('div', 'task-group', 'Finished in the last 30 days'));
+    for (const t of finished) taskList.append(taskRow(t));
+  }
+}
+
+function taskRow(t) {
+  const row = el('div', 'task-row' + (t.status === 'finished' ? ' finished' : ''));
+  const top = el('div', 'task-top');
+  top.append(el('span', 'task-title', t.title), harnessPill(taskPlace(t)));
+  const edit = el('button', 'link-btn', 'Edit');
+  edit.type = 'button';
+  edit.addEventListener('click', () => row.replaceWith(taskEditor(t)));
+  const del = el('button', 'link-btn danger', 'Delete');
+  del.type = 'button';
+  del.addEventListener('click', async () => {
+    if (!confirm(`Delete "${t.title}"? It will never remind you again. This cannot be undone.`)) return;
+    await api.removeTask(t.id);
+    drawTaskList();
+  });
+  top.append(edit, del);
+  row.append(top, el('div', 'task-meta', `${t.scheduleText}. ${taskState(t)}`));
+  const by = t.createdBy ? `Created by ${t.createdBy.name} on ${t.createdText}.` : `Created on ${t.createdText}.`;
+  row.append(el('div', 'task-by', by));
+  const prompt = el('div', 'task-prompt', t.prompt);
+  prompt.title = t.prompt;
+  row.append(prompt);
+  return row;
+}
+
+function taskEditor(t) {
+  editingTask = t.id;
+  const box = el('div', 'task-edit');
+  const field = (label, input) => {
+    const f = el('div', 'field');
+    const l = el('label', null, label);
+    f.append(l, input);
+    box.append(f);
+    return f;
+  };
+  const input = (type, value) => {
+    const i = el('input');
+    i.type = type;
+    i.value = value ?? '';
+    // Enter would submit the Settings form and close it.
+    i.addEventListener('keydown', (e) => e.key === 'Enter' && e.preventDefault());
+    return i;
+  };
+
+  const title = input('text', t.title);
+  field('Name', title);
+
+  const where = el('select');
+  for (const h of settings.harnesses) where.append(new Option(h.name, h.name));
+  where.append(new Option('Another folder', ''));
+  const known = settings.harnesses.some((h) => h.name === t.harness);
+  where.value = known ? t.harness : '';
+  const folder = input('text', known ? '' : t.folder);
+  folder.placeholder = '/full/path/to/folder';
+  field('Runs in', where);
+  const folderField = field('Folder', folder);
+  const showFolder = () => (folderField.hidden = where.value !== '');
+  where.addEventListener('change', showFolder);
+  showFolder();
+
+  const prompt = el('textarea');
+  prompt.rows = 6;
+  prompt.value = t.prompt;
+  field('Prompt', prompt);
+
+  const s = t.schedule;
+  const repeat = el('select');
+  for (const [v, label] of [['once', 'Once'], ['daily', 'Every day'], ['weekdays', 'Every weekday'], ['weekly', 'On chosen days of the week'], ['monthly', 'Once a month']]) repeat.append(new Option(label, v));
+  repeat.value = s.repeat;
+  field('Repeat', repeat);
+  const date = input('date', s.date || new Date().toISOString().slice(0, 10));
+  const dateField = field('Date', date);
+  const time = input('time', s.time);
+  field('Time', time);
+  const days = el('div', 'task-days');
+  const dayNames = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+  for (const d of dayNames) {
+    const l = el('label', 'task-day');
+    const c = el('input');
+    c.type = 'checkbox';
+    c.value = d;
+    c.checked = (s.days || []).includes(d);
+    l.append(c, document.createTextNode(d.slice(0, 3).replace(/^./, (x) => x.toUpperCase())));
+    days.append(l);
+  }
+  const daysField = field('Days', days);
+  const day = input('number', s.day || 1);
+  day.min = 1;
+  day.max = 31;
+  const dayField = field('Day of the month', day);
+  const showSchedule = () => {
+    dateField.hidden = repeat.value !== 'once';
+    daysField.hidden = repeat.value !== 'weekly';
+    dayField.hidden = repeat.value !== 'monthly';
+  };
+  repeat.addEventListener('change', showSchedule);
+  showSchedule();
+
+  const error = el('div', 'reminder-error');
+  error.hidden = true;
+  const buttons = el('div', 'reminder-buttons');
+  const save = el('button', 'btn primary', 'Save changes');
+  const cancel = el('button', 'btn', 'Cancel');
+  save.type = cancel.type = 'button';
+  buttons.append(save, cancel);
+  box.append(error, buttons);
+
+  cancel.addEventListener('click', () => drawTaskList());
+  save.addEventListener('click', async () => {
+    error.hidden = true;
+    try {
+      await api.updateTask(t.id, {
+        title: title.value,
+        prompt: prompt.value,
+        harness: where.value || null,
+        folder: where.value ? null : folder.value,
+        schedule: {
+          repeat: repeat.value,
+          time: time.value,
+          date: date.value,
+          days: [...days.querySelectorAll('input:checked')].map((c) => c.value),
+          day: Number(day.value),
+        },
+      });
+      drawTaskList();
+    } catch (err) {
+      error.textContent = plainError(err);
+      error.hidden = false;
+    }
+  });
+  return box;
 }
