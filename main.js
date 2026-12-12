@@ -464,7 +464,7 @@ ipcMain.on('panels:app-result', (_e, id, result) => windowWaiting.get(id)?.(resu
 // Any Claude session can ask to schedule a task with the schedule_task tool. The user sees the details on a
 // card and the task is saved only if they press Save. When a task is due, the window shows a reminder, and
 // a Mac notification says so if the user is not looking at the window. Only the user's Accept opens a
-// terminal for it. Tasks can be edited or deleted only on the Scheduled tasks page in Settings.
+// terminal for it. Tasks can be edited or deleted only in the Scheduled tasks window.
 let taskStore = null;
 const taskFile = () => path.join(app.getPath('userData'), 'scheduled-tasks.json');
 

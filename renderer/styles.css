@@ -38,6 +38,7 @@
 
   /* Movement is short and slows towards the end. Things leave faster than they arrive. */
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --step: cubic-bezier(0.4, 0, 0.2, 1); /* for the first of two steps: it starts gently, so the step can be followed */
   --fast: 120ms;
   --slow: 200ms;
 
@@ -111,6 +112,8 @@ body {
   --lift-row: inset 0 1px 0 rgb(var(--ink) / 0.1), 0 0 0 1px rgb(0 0 0 / 0.38), 0 8px 16px -6px rgb(0 0 0 / 0.6);
   --lift-btn: var(--top-light), 0 1px 2px rgb(0 0 0 / 0.35);
   --float: inset 0 1px 0 rgb(var(--ink) / 0.09), 0 0 0 1px rgb(0 0 0 / 0.4), 0 24px 48px -12px rgb(0 0 0 / 0.7);
+  /* The shade under a strip button while the mouse is over it. It is a solid colour, so an icon can use it to cover what is behind one of its parts. */
+  --rail-hover: color-mix(in srgb, rgb(var(--ink)) 10%, var(--bg));
   --map-elbow: rgb(var(--ink) / 0.16);
   --map-lit: var(--accent);
 }
@@ -295,23 +298,29 @@ code { font-family: var(--mono); font-size: 12px; color: var(--text); }
 /* ---------- Icons that show what a press will do ----------
 
    Most icons never move. An icon moves only when its button changes the layout of the window, and the
-   movement shows that change: a pane is drawn in, the layers spread apart, a dividing line turns, an
-   arrow moves the way the terminal will go. A button that opens a separate window, such as Settings,
-   or one whose icon is already plain, such as the cross that closes a terminal, stays still.
+   movement shows that change: a plus opens out into a new panel, a pane slides out, the layers spread
+   apart, a dividing line turns, a bar drops away. On the strip, two more icons move to picture what their button holds: a sheet
+   rises from the tray of What needs you, and the clock of Scheduled tasks grows and its hands turn. An icon
+   that is already plain, such as the gear or the cross that closes a terminal, stays still.
 
    Every moving icon follows the same rules, so buttons that sit together behave alike.
    - A button that switches something on and off draws the current state. Holding the mouse over it
      shows the other state, which is what a press will give.
    - It only moves for the mouse. A keyboard shortcut does the same job with no movement, because
      shortcuts are used many times a day.
-   - It takes 160ms, slows towards the end, and can turn back part way. Only position, size and
+   - It takes 160ms, slows towards the end, and can turn back part way. Two take longer. The plus
+     of New terminal moves in two steps of 160ms each, and the hands of the Scheduled tasks
+     clock take 700ms so that they can be seen turning. Only position, size and
      strength change, so it stays smooth while the terminals are busy.
    - People who have asked their computer for less movement see the change with no movement. */
 .lu > * { transition: transform 160ms var(--ease), opacity 160ms var(--ease); transform-box: view-box; transform-origin: 12px 12px; }
 
-/* Sessions: the pane on the left is drawn in while the list is open. */
-.lu-pane .pane { fill: currentColor; stroke: none; opacity: 0; transform: scaleX(0); transform-origin: 9px 12px; }
-.rail-btn.on .lu-pane .pane { opacity: 0.85; transform: none; }
+/* Sessions: the edge of the pane sits near the left side. While the list is open the edge has moved
+   across and the pane behind it is lightly shaded, so the pane is seen to slide out. The shading
+   reaches from the side of the icon to the edge, and widens with it. */
+.lu-pane .pane { fill: currentColor; stroke: none; opacity: 0; transform: scaleX(0.5); transform-origin: 3px 12px; }
+.rail-btn.on .lu-pane .pane { opacity: 0.28; transform: none; }
+.rail-btn.on .lu-pane .edge { transform: translateX(4px); }
 
 /* Stack view: the layers sit close together, and are spread apart while the stack view shows. */
 .lu-layers > :nth-child(1) { transform: translateY(2px); }
@@ -321,19 +330,51 @@ code { font-family: var(--mono); font-size: 12px; color: var(--text); }
 /* Layout: the dividing line lies flat when the last terminal is at the bottom and stands up when it is at the side. */
 #layout-btn.side .lu-panel-bottom > path { transform: rotate(-90deg); }
 
+/* New terminal: the plus opens out into a panel. The plus is drawn as four arms that meet in the middle.
+   First the right arm and the lower arm slide up and to the left, and the left arm and the upper arm
+   slide down and to the right. Each arm grows to twice its length as it goes, so the four make a
+   square as wide and as tall as the plus was. Then the square is drawn out sideways into the shape of
+   a panel. Going back, it does the two steps in the other order. The first step uses "translate" and
+   "scale" and the second uses "transform", which starts when the first has finished. Each arm is
+   stretched about its own middle. */
+.lu-new > * { transform-box: fill-box; transform-origin: center; transition: transform 140ms var(--ease), translate 160ms var(--step) 140ms, scale 160ms var(--step) 140ms; }
+
+/* What needs you: a sheet rises out of the tray. */
+.lu-inbox .sheet { opacity: 0; transform: translateY(3px); }
+/* Scheduled tasks: the calendar fades away and its small clock moves to the middle and grows to fill
+   the icon. Then the long hand goes once round and the short hand moves on an hour. The clock's lines
+   are drawn thinner as it grows, so they keep their weight. The hands take longer than every other
+   movement, because a hand that turned in 160ms could not be seen turning. They go back quickly. */
+.lu-calendar-clock { overflow: visible; }
+.lu-calendar-clock > :is(.face, .hands) { transform-origin: 17px 17px; transition: transform 160ms var(--ease), stroke-width 160ms var(--ease); }
+.lu-calendar-clock .hands > * { transform-box: view-box; transform-origin: 17px 17px; transition: transform 200ms var(--ease); }
+
 @media (hover: hover) {
-  .rail-btn:not(.on):hover .lu-pane .pane { opacity: 0.85; transform: none; }
-  .rail-btn.on:hover .lu-pane .pane { opacity: 0; transform: scaleX(0); }
-  .rail-btn:not(.on):hover .lu-layers > * { transform: none; }
-  .rail-btn.on:hover .lu-layers > :nth-child(1) { transform: translateY(2px); }
-  .rail-btn.on:hover .lu-layers > :nth-child(3) { transform: translateY(-2px); }
-  #layout-btn:not(.side):hover .lu-panel-bottom > path { transform: rotate(-90deg); }
-  #layout-btn.side:hover .lu-panel-bottom > path { transform: none; }
+  .rail-btn:not(.on, .held):hover .lu-pane .pane { opacity: 0.28; transform: none; }
+  .rail-btn:not(.on, .held):hover .lu-pane .edge { transform: translateX(4px); }
+  .rail-btn.on:not(.held):hover .lu-pane .pane { opacity: 0; transform: scaleX(0.5); }
+  .rail-btn.on:not(.held):hover .lu-pane .edge { transform: none; }
+  .rail-btn:not(.on, .held):hover .lu-layers > * { transform: none; }
+  .rail-btn.on:not(.held):hover .lu-layers > :nth-child(1) { transform: translateY(2px); }
+  .rail-btn.on:not(.held):hover .lu-layers > :nth-child(3) { transform: translateY(-2px); }
+  #layout-btn:not(.side, .held):hover .lu-panel-bottom > path { transform: rotate(-90deg); }
+  #layout-btn.side:not(.held):hover .lu-panel-bottom > path { transform: none; }
+  .rail-btn:hover .lu-new > * { transition: translate 160ms var(--step), scale 160ms var(--step), transform 160ms var(--ease) 160ms; }
+  .rail-btn:hover .lu-new > .right { translate: -3.5px -7px; scale: 1.814 1; transform: translateY(1px) scaleX(1.256); }
+  .rail-btn:hover .lu-new > .left { translate: 3.5px 7px; scale: 1.814 1; transform: translateY(-1px) scaleX(1.256); }
+  .rail-btn:hover .lu-new > .down { translate: -7px -3.5px; scale: 1 1.814; transform: translateX(-2px) scaleY(0.872); }
+  .rail-btn:hover .lu-new > .up { translate: 7px 3.5px; scale: 1 1.814; transform: translateX(2px) scaleY(0.872); }
+  .rail-btn:hover .lu-inbox .sheet { opacity: 1; transform: none; }
+  .rail-btn:hover .lu-calendar-clock > :not(.face, .hands) { opacity: 0; }
+  .rail-btn:hover .lu-calendar-clock > :is(.face, .hands) { transform: translate(-5px, -5px) scale(1.8); stroke-width: 0.9; }
+  .rail-btn:hover .lu-calendar-clock .minute { transform: rotate(360deg); transition-duration: 700ms; }
+  .rail-btn:hover .lu-calendar-clock .hour { transform: rotate(30deg); transition-duration: 700ms; }
   /* Fill the window, and read a request in a larger window: the two arrows move apart. */
   :is(button, .head-btn):hover > .lu-maximize-2 > :nth-child(-n + 2) { transform: translate(1.5px, -1.5px); }
   :is(button, .head-btn):hover > .lu-maximize-2 > :nth-child(n + 3) { transform: translate(-1.5px, 1.5px); }
-  /* To the background and back: the arrow moves the way the terminal will go. The drawer's hide button does the same. */
-  button:hover > .lu-arrow-down-to-line > :nth-child(-n + 2) { transform: translateY(2px); }
+  /* Move to the background: the bar drops and shrinks, as a window does when it is put away. */
+  button:hover > .lu-minus > * { transform: translateY(5px) scaleX(0.55); }
+  /* Open as a panel, and the drawer's hide button: the arrow moves the way the terminal will go. */
   button:hover > .lu-arrow-up-from-line > :nth-child(-n + 2) { transform: translateY(-2px); }
   #peek-hide:hover > .lu-chevron-down > * { transform: translateY(2px); }
 }
@@ -369,7 +410,7 @@ code { font-family: var(--mono); font-size: 12px; color: var(--text); }
   transition: background-color var(--fast), color var(--fast);
 }
 .rail-btn .lu { width: 18px; height: 18px; }
-.rail-btn:hover { background: var(--btn-hover); color: var(--text); }
+.rail-btn:hover { background: var(--rail-hover); color: var(--text); }
 .rail-btn:active { transform: scale(0.94); }
 .rail-btn.on { color: var(--text); background: var(--raised); box-shadow: var(--lift-row); }
 .rail-btn .need-count { position: absolute; top: 1px; right: 0; box-shadow: 0 0 0 2px var(--bg); }
@@ -522,7 +563,7 @@ code { font-family: var(--mono); font-size: 12px; color: var(--text); }
 }
 .head-btn:hover { background: var(--btn-hover); color: var(--text); }
 .head-btn .lu { width: 13px; height: 13px; stroke-width: 1.8; }
-.panel.in-background .fill-btn { display: none; }
+.panel.in-background :is(.fill-btn, .bg-btn) { display: none; } /* the drawer has its own Open as a panel button */
 
 .panel-body { flex: 1; min-height: 0; position: relative; }
 .term-host { position: absolute; inset: 10px 8px 8px 13px; }
@@ -642,8 +683,9 @@ code { font-family: var(--mono); font-size: 12px; color: var(--text); }
 .empty-inner { width: min(470px, calc(100% - 48px)); pointer-events: auto; }
 .empty h1 { margin: 0 0 8px; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
 .empty p { margin: 0 0 18px; color: var(--muted); font-size: 13px; line-height: 1.55; }
-.empty-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.empty-actions .btn { height: 32px; padding: 0 12px 0 13px; font-size: 13px; }
+/* The buttons are stacked, each the same width, with its words on the left and its key on the right. */
+.empty-actions { display: flex; flex-direction: column; gap: 8px; width: 250px; }
+.empty-actions .btn { height: 34px; justify-content: space-between; padding: 0 8px 0 13px; }
 
 /* ---------- Windows over the app ---------- */
 
@@ -794,7 +836,11 @@ select:hover { background-color: var(--btn-hover); }
 .suggest-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 14px; }
 .suggest-row .harness-name { flex: 1; }
 
-/* The Scheduled tasks page: one card for each task. */
+/* The Scheduled tasks window: one card for each task. It is built from the same parts as Settings. */
+dialog.tasks { width: 640px; max-height: min(84vh, 760px); overflow: auto; padding: 16px 20px 20px; }
+.tasks-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.tasks-head h2 { margin: 0; }
+.tasks-head .lu { width: 14px; height: 14px; }
 .task-list { display: flex; flex-direction: column; gap: 8px; }
 .task-row, .task-edit { padding: 12px 14px; background: var(--raised); border-radius: var(--r3); box-shadow: var(--lift-row); }
 .task-row.finished { opacity: 0.65; }
