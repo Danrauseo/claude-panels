@@ -10,28 +10,28 @@
 <body>
   <!-- The strip down the left side: the app's main actions, one icon each. The icons are from Lucide. -->
   <nav class="rail" aria-label="Main actions">
-    <button id="new-btn" class="rail-btn" title="New terminal (⌘N)" aria-label="New terminal"><svg class="lu lu-plus" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="M12 5v14" /></svg></button>
-    <button id="side-btn" class="rail-btn" title="Show or hide the Sessions list: every terminal, the jobs they belong to and their subagents (⌘J)" aria-label="Sessions"><svg class="lu lu-pane" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /><rect class="pane" x="5.2" y="5.2" width="3.8" height="13.6" rx="0.8" /><path d="M9 3v18" /></svg></button>
-    <button id="needs-btn" class="rail-btn" title="Read everything that is waiting for your answer (⌘I)" aria-label="What needs you"><svg class="lu lu-inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11" /></svg><span id="needs-count" class="need-count" hidden>0</span></button>
-    <button id="stack-btn" class="rail-btn" title="Stack view of open harnesses (⌘S)" aria-label="Stack view"><svg class="lu lu-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /></svg></button>
-    <button id="tasks-btn" class="rail-btn" title="Scheduled tasks" aria-label="Scheduled tasks"><svg class="lu lu-calendar-clock" viewBox="0 0 24 24"><path d="M16 2v3" /><path d="M17 15.5v1.7l1 .625" /><path d="M21 8.936V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.935" /><path d="M3 9h9.873" /><path d="M8 2v3" /><circle cx="17" cy="17" r="5" /></svg></button>
+    <button id="new-btn" class="rail-btn" title="New terminal (⌘N)" aria-label="New terminal"><svg class="lu lu-new" viewBox="0 0 24 24"><path class="right" d="M12 12h7" /><path class="down" d="M12 12v7" /><path class="left" d="M12 12H5" /><path class="up" d="M12 12V5" /></svg></button>
+    <button id="side-btn" class="rail-btn" title="Sessions (⌘J)" aria-label="Sessions"><svg class="lu lu-pane" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /><path class="pane" d="M5 3h6v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" /><path class="edge" d="M7 3v18" /></svg></button>
+    <button id="needs-btn" class="rail-btn" title="What needs you (⌘I)" aria-label="What needs you"><svg class="lu lu-inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11" /><path class="sheet" d="M9.5 8.5h5" /></svg><span id="needs-count" class="need-count" hidden>0</span></button>
+    <button id="stack-btn" class="rail-btn" title="Stack view (⌘S)" aria-label="Stack view"><svg class="lu lu-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /></svg></button>
+    <button id="tasks-btn" class="rail-btn" title="Scheduled tasks" aria-label="Scheduled tasks"><svg class="lu lu-calendar-clock" viewBox="0 0 24 24"><path d="M16 2v3" /><path d="M8 2v3" /><path d="M21 8.936V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.935" /><path d="M3 9h9.873" /><circle class="face" cx="17" cy="17" r="5" /><g class="hands"><path class="minute" d="M17 17v-2.6" /><path class="hour" d="M17 17l1.8 1.1" /></g></svg></button>
     <span class="rail-gap"></span>
-    <button id="shortcuts-btn" class="rail-btn" title="Keyboard shortcuts (⌘/)" aria-label="Keyboard shortcuts"><svg class="lu lu-keyboard" viewBox="0 0 24 24"><path d="M10 8h.01" /><path d="M12 12h.01" /><path d="M14 8h.01" /><path d="M16 12h.01" /><path d="M18 8h.01" /><path d="M6 8h.01" /><path d="M7 16h10" /><path d="M8 12h.01" /><rect width="20" height="16" x="2" y="4" rx="2" /></svg></button>
+    <button id="shortcuts-btn" class="rail-btn" title="Shortcuts (⌘/)" aria-label="Keyboard shortcuts"><svg class="lu lu-keyboard" viewBox="0 0 24 24"><path d="M10 8h.01" /><path d="M12 12h.01" /><path d="M14 8h.01" /><path d="M16 12h.01" /><path d="M18 8h.01" /><path d="M6 8h.01" /><path d="M7 16h10" /><path d="M8 12h.01" /><rect width="20" height="16" x="2" y="4" rx="2" /></svg></button>
     <button id="settings-btn" class="rail-btn" title="Settings (⌘,)" aria-label="Settings"><svg class="lu lu-settings" viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" /></svg></button>
   </nav>
 
   <header class="toolbar">
     <div class="toolbar-left">
-      <button id="layout-btn" class="ibtn" title="Move the last panel to the bottom or the side (⌘L)" aria-label="Layout" hidden><svg class="lu lu-panel-bottom" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M3 15h18" /></svg></button>
+      <button id="layout-btn" class="ibtn" title="Move the last terminal (⌘L)" aria-label="Layout" hidden><svg class="lu lu-panel-bottom" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M3 15h18" /></svg></button>
       <button id="filter-chip" class="chip" title="Show all terminals (⌘S)" hidden>
         Showing <span id="filter-name"></span> <kbd>⌘S</kbd> show all
       </button>
-      <button id="zoom-chip" class="chip" title="Show all panels (⌘F)" hidden>
+      <button id="zoom-chip" class="chip" title="Show all terminals (⌘F)" hidden>
         <span id="zoom-name"></span> fills the window <kbd>⌘F</kbd> show all
       </button>
-      <button id="nav-chip" class="chip" title="Back to the panel you came from (⌘↑)" hidden></button>
+      <button id="nav-chip" class="chip" title="Back (⌘↑)" hidden></button>
     </div>
-    <button id="search-btn" class="searchbar" title="Find a terminal, a past session or an action (⌘K)">
+    <button id="search-btn" class="searchbar" title="Find (⌘K)">
       <svg class="lu lu-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34" /><circle cx="11" cy="11" r="8" /></svg>
       <span>Find</span>
       <kbd>⌘K</kbd>
@@ -65,7 +65,7 @@
         <div class="peek-bar">
           <span id="peek-label" class="peek-label"></span>
           <button id="peek-open" class="btn">Open as a panel <kbd>⌘B</kbd></button>
-          <button id="peek-hide" class="ibtn" title="Hide it. It keeps working in the background (⌘J shows the list)" aria-label="Hide">
+          <button id="peek-hide" class="ibtn" title="Hide (⌘J)" aria-label="Hide">
             <svg class="lu lu-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
           </button>
         </div>
@@ -85,7 +85,7 @@
       <p>Each terminal runs Claude in one folder. Open one and tell Claude what you need.</p>
       <div class="empty-actions">
         <button id="empty-new" class="btn primary">New terminal <kbd>⌘N</kbd></button>
-        <button id="empty-restore" class="btn" hidden>Resume the terminals from last time <kbd>⌘R</kbd></button>
+        <button id="empty-restore" class="btn" hidden>Resume your sessions <kbd>⌘R</kbd></button>
         <button id="empty-find" class="btn">Find a past session <kbd>⌘K</kbd></button>
       </div>
     </div>
@@ -117,7 +117,6 @@
       <div class="settings-body">
         <nav class="settings-nav" id="settings-nav">
           <button type="button" data-page="harnesses">Harnesses</button>
-          <button type="button" data-page="tasks">Scheduled tasks</button>
           <button type="button" data-page="files">Files</button>
           <button type="button" data-page="sessions">Sessions</button>
           <button type="button" data-page="display">Display</button>
@@ -134,11 +133,6 @@
               <button type="button" id="harness-add-btn" class="btn">Choose folder and add</button>
             </div>
             <div id="harness-suggest" class="set-group" hidden></div>
-          </section>
-
-          <section class="settings-page" data-page="tasks">
-            <p class="page-intro">Ask Claude in any terminal to schedule a task. When one is due, Panels reminds you, and it runs only if you accept.</p>
-            <div class="task-list" id="task-list"></div>
           </section>
 
           <section class="settings-page" data-page="files">
@@ -161,11 +155,11 @@
                 <span class="set-text"><span class="set-name">Command used to start Claude</span></span>
                 <input id="claude-command" type="text" spellcheck="false" />
               </label>
-              <label class="set-row" title="The app asks Haiku for a short title for each session. A name you set with /rename is used instead.">
+              <label class="set-row">
                 <span class="set-text"><span class="set-name">Name terminals automatically</span><small>Uses Haiku, which costs very little.</small></span>
                 <input type="checkbox" class="switch" id="auto-titles" />
               </label>
-              <label class="set-row" title="After 5 of your messages, the app asks Haiku for a short CV of what the session has worked on. New sessions use the CVs to find an expert session for a task.">
+              <label class="set-row">
                 <span class="set-text"><span class="set-name">Keep a CV for each session</span><small>Lets new sessions find an expert session.</small></span>
                 <input type="checkbox" class="switch" id="auto-cvs" />
               </label>
@@ -192,7 +186,7 @@
                 <span class="set-text"><span class="set-name">Colours</span></span>
                 <select id="theme"><option value="claude">Claude</option><option value="blue">Blue</option></select>
               </label>
-              <label class="set-row" title="Fixed-width fonts installed on this Mac. To use another font, install it in Font Book and open Settings again.">
+              <label class="set-row" title="Fonts installed on this Mac">
                 <span class="set-text"><span class="set-name">Font</span><small id="font-preview" class="font-preview">⏺ Reading 1 file… 0Oo 1lI {}</small></span>
                 <select id="font-family"></select>
               </label>
@@ -208,7 +202,7 @@
                 <span class="set-text"><span class="set-name">Letter spacing</span></span>
                 <select id="letter-spacing"><option value="0">Normal</option><option value="0.5">Wide</option><option value="1">Wider</option></select>
               </label>
-              <label class="set-row" title="The full-screen display only keeps what is on screen. The classic display keeps the whole conversation in the terminal.">
+              <label class="set-row">
                 <span class="set-text"><span class="set-name">Classic display</span><small>Keeps the whole conversation in the terminal, so you can scroll back and copy any of it.</small></span>
                 <input type="checkbox" class="switch" id="classic-display" />
               </label>
@@ -273,6 +267,16 @@
         <button value="save" id="settings-save" class="btn primary">Save</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Scheduled tasks have a window of their own, opened from the strip. Changes in it are saved straight away. -->
+  <dialog id="tasks-dialog" class="tasks" tabindex="-1" aria-labelledby="tasks-title">
+    <div class="tasks-head">
+      <h2 id="tasks-title">Scheduled tasks</h2>
+      <button type="button" id="tasks-close" class="head-btn" title="Close (esc)" aria-label="Close"><svg class="lu lu-x" viewBox="0 0 24 24"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></button>
+    </div>
+    <p class="page-intro">Ask Claude in any terminal to schedule a task. When one is due, Panels reminds you, and it runs only if you accept.</p>
+    <div class="task-list" id="task-list"></div>
   </dialog>
 
   <dialog id="shortcuts-dialog">

@@ -130,21 +130,24 @@ Each harness row on the Harnesses page of Settings has a **Code Mode** switch. W
 
 ## The strip on the left
 
-A narrow strip down the left side of the window has one button for each of the app's main actions. From the top they are New terminal, the Sessions list, What needs you, the stack view and Scheduled tasks. Keyboard shortcuts and Settings are at the bottom. The What needs you button shows an amber number when anything is waiting for your answer. Hold the mouse over a button to see its name and its shortcut.
+A narrow strip down the left side of the window has one button for each of the app's main actions. From the top they are New terminal, the Sessions list, What needs you, the stack view and Scheduled tasks. Keyboard shortcuts and Settings are at the bottom. The What needs you button shows an amber number when anything is waiting for your answer. Scheduled tasks opens a window that lists the tasks Claude has scheduled for you, and it is the only place to edit or delete one. Hold the mouse over a button to see its name and its shortcut.
 
 The icons in the strip and on the other buttons are from [Lucide](https://lucide.dev), under the ISC licence. A copy of the licence is in `renderer/lucide-licence.txt`.
 
 ## Icons that move
 
-Most icons never move. An icon moves only when its button changes the layout of the window, and the movement shows that change.
+Most icons never move. An icon moves when its button changes the layout of the window, and the movement shows that change. Two more on the strip move to picture what their button holds.
 
-- **Sessions.** The pane on the left of the icon is drawn in while the list is open.
+- **New terminal.** The plus opens out into a panel. Its arms slide apart and grow to make a square the size of the plus, and the square is drawn out sideways.
+- **Sessions.** The edge of the pane on the left of the icon slides across, and the pane behind it is lightly shaded, while the list is open.
 - **Stack view.** The layers are spread apart while the stack view shows.
 - **Moving the last terminal.** The dividing line lies flat when it is at the bottom and stands up when it is at the side.
 - **Fill the window.** The two arrows move apart.
-- **To the background and back.** The arrow moves the way the terminal will go.
+- **Move to the background.** The button is a bar, like the minimise button on a window. The bar drops and shrinks.
+- **What needs you.** A sheet rises out of the tray.
+- **Scheduled tasks.** The calendar fades, the clock grows to fill the icon, and its long hand goes once round.
 
-A button that switches something on and off draws the current state, and holding the mouse over it shows what a press will give. A button that opens a separate window, such as Settings, stays still. The icons only move for the mouse, because keyboard shortcuts are used many times a day. Each movement takes 160 milliseconds, and people who have asked their Mac for less movement see no movement.
+A button that switches something on and off draws the current state, and holding the mouse over it shows what a press will give. An icon that is already plain, such as the gear for Settings or the cross that closes a terminal, stays still. The icons only move for the mouse, because keyboard shortcuts are used many times a day. Each movement takes 160 milliseconds, apart from the plus, which moves in two steps, and the clock's hands, which take longer so that they can be seen turning, and people who have asked their Mac for less movement see no movement.
 
 ## What each terminal shows
 

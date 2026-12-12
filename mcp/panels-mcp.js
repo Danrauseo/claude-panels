@@ -206,7 +206,7 @@ const TOOLS = [
       'anything they have not already told you: what the task is, which harness or folder it should run in (call ' +
       'list_harnesses to offer choices), the exact prompt, and when it runs, once or repeating. The app then shows ' +
       'the user the details, and saves the task only if they press Save. Call list_scheduled_tasks first so you do ' +
-      'not schedule the same task twice. The user edits or cancels tasks on the Scheduled tasks page in Settings, ' +
+      'not schedule the same task twice. The user edits or cancels tasks in the Scheduled tasks window of Claude Panels, ' +
       'and you cannot. The prompt is all the new session will get, so write it as a complete task, with the ' +
       'context it needs, because it cannot see your conversation.',
     inputSchema: {
@@ -514,7 +514,7 @@ async function scheduleTask(args) {
   const schedule = { repeat: args.repeat, time: args.time, date: args.date, days: args.days, day: args.day_of_month };
   // The app waits for the user to press Save or Don't save, so this can take a few minutes.
   const t = await askApp('/schedule', { from: SELF, title: args.title, prompt: args.prompt, harness: args.harness, folder: args.folder, schedule }, 290000);
-  return `The user saved the scheduled task "${t.title}". ${t.scheduleText}, in ${t.harness || t.folder}. It next runs ${t.nextRunText}. When it is due, the app reminds them, and it runs only if they accept. They can edit or cancel it on the Scheduled tasks page in Settings.`;
+  return `The user saved the scheduled task "${t.title}". ${t.scheduleText}, in ${t.harness || t.folder}. It next runs ${t.nextRunText}. When it is due, the app reminds them, and it runs only if they accept. They can edit or cancel it in the Scheduled tasks window of Claude Panels.`;
 }
 
 async function listScheduledTasks() {

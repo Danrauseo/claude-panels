@@ -342,8 +342,8 @@ function applyLayout() {
   layoutBtn.hidden = !odd || view === 'stack' || Boolean(zoomed);
   layoutBtn.classList.toggle('side', !bottom); // its icon shows where the last panel is now
   layoutBtn.title = bottom
-    ? 'The last panel is at the bottom. Click to move it to the side (⌘L)'
-    : 'The last panel is at the side. Click to move it to the bottom (⌘L)';
+    ? 'Move the last terminal to the side (⌘L)'
+    : 'Move the last terminal to the bottom (⌘L)';
 
   let cols;
   let rows;
@@ -478,7 +478,7 @@ function addPanel(wantedNumber, { quiet = false, inBackground = false } = {}) {
   // Fill and close buttons show when the mouse is over the panel, or when the panel is selected.
   const actions = el('span', 'head-actions');
   const fillBtn = el('button', 'head-btn');
-  fillBtn.title = 'Fill the window, or show all panels again (⌘F)';
+  fillBtn.title = 'Fill the window (⌘F)';
   fillBtn.innerHTML = ICON.fill;
   fillBtn.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -492,7 +492,7 @@ function addPanel(wantedNumber, { quiet = false, inBackground = false } = {}) {
     e.stopPropagation();
     closePanel(panel);
   });
-  panel.bgBtn = el('button', 'head-btn');
+  panel.bgBtn = el('button', 'head-btn bg-btn');
   panel.bgBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     toggleBackground(panel);
@@ -774,13 +774,13 @@ function actionEntries(words) {
     ['Move this terminal to the background, or back', '⌘B', () => focused && toggleBackground(focused)],
     ['Fill the window with this terminal, or show all', '⌘F', toggleZoom],
     ['Stack view of open harnesses', '⌘S', toggleStack],
-    ['Resume the terminals from last time', '⌘R', restoreWorkspace],
+    ['Resume your sessions', '⌘R', restoreWorkspace],
     ['Add files to this terminal', '⌘U', addFilesToTerminal],
     ["Copy Claude's last reply", '⌘⇧C', copyLastReply],
     ['Choose a folder for a new terminal', '⌘O', browseShortcut],
     ['Close this terminal', '⌘W', () => closePanel(focused)],
     ['Settings', '⌘,', () => openSettings()],
-    ['Scheduled tasks', '', () => openSettings('tasks')],
+    ['Scheduled tasks', '', () => openTasks()],
     ['Keyboard shortcuts', '⌘/', toggleShortcuts],
     ['Check for updates', '', checkUpdateNow],
   ];
@@ -1005,7 +1005,7 @@ async function launch(panel, dir, { resumeId = null, title = null, harnessName =
     panel.isRepo = Boolean(started.repo);
     const badge = panel.head.querySelector('.code-badge');
     badge.textContent = panel.codeMode ? 'Code Mode' : '';
-    badge.title = panel.codeMode ? 'This session runs in Claude Code\'s experimental Code Mode' : '';
+    badge.title = panel.codeMode ? "Claude Code's experimental Code Mode" : '';
     panel.startedAt = Date.now();
   } catch (err) {
     term.write(`\r\nCould not start the terminal: ${err.message}\r\n`);
@@ -1273,7 +1273,7 @@ function showPanel(panel) {
 const ICON = {
   fill: '<svg class="lu lu-maximize-2" viewBox="0 0 24 24"><path d="M15 3h6v6" /><path d="m21 3-7 7" /><path d="m3 21 7-7" /><path d="M9 21H3v-6" /></svg>',
   close: '<svg class="lu lu-x" viewBox="0 0 24 24"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>',
-  toBackground: '<svg class="lu lu-arrow-down-to-line" viewBox="0 0 24 24"><path d="M12 17V3" /><path d="m6 11 6 6 6-6" /><path d="M19 21H5" /></svg>',
+  toBackground: '<svg class="lu lu-minus" viewBox="0 0 24 24"><path d="M5 12h14" /></svg>',
   toGrid: '<svg class="lu lu-arrow-up-from-line" viewBox="0 0 24 24"><path d="m18 9-6-6-6 6" /><path d="M12 3v14" /><path d="M5 21h14" /></svg>',
   lock: '<svg class="lu lu-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>',
   lockOpen: '<svg class="lu lu-lock-open" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 9.9-1" /></svg>',
@@ -1289,7 +1289,7 @@ function drawBackgroundButton(p) {
   if (p.bgBtn.dataset.state === state) return;
   p.bgBtn.dataset.state = state;
   p.bgBtn.innerHTML = p.inBackground ? ICON.toGrid : ICON.toBackground;
-  p.bgBtn.title = p.inBackground ? 'Open as a panel (⌘B)' : 'Move to the background, so it keeps working without a panel (⌘B)';
+  p.bgBtn.title = p.inBackground ? 'Open as a panel (⌘B)' : 'Move to the background (⌘B)';
 }
 
 function toggleBackground(panel) {
@@ -1430,7 +1430,7 @@ function treeRowContent(node) {
   const others = node.job ? jobsWith(p.number).filter((j) => j !== node.job).map((j) => `"${j.title}"`) : [];
   if (others.length) {
     const tag = el('span', 'map-note', 'Shared');
-    tag.title = `Also in ${others.join(' and ')}. Wrapping up one job leaves it open while another job uses it.`;
+    tag.title = `Also in ${others.join(' and ')}`;
     sub.append(tag);
   }
   if (sub.childNodes.length) parts.push(sub);
@@ -1501,10 +1501,10 @@ function drawSidebar() {
       row.el.classList.toggle('selected', (n.panel === peeked && n.kind === 'session') || (n.panel === focused && n.kind === 'coord'));
       row.el.title =
         n.kind === 'agent'
-          ? `A subagent of ${n.panel.title || n.panel.name}: ${n.agent.description}`
+          ? `Subagent of terminal ${n.panel.number}`
           : n.kind === 'job'
-            ? `Terminal ${n.panel.number} owns this job. Click to open the job and go to the terminal.`
-            : `Terminal ${n.panel.number}, ${n.panel.title || n.panel.name}: ${words}. Click to see what it is doing${n.panel.inBackground ? ' and look at it' : ' and go to it'}.`;
+            ? `Job of terminal ${n.panel.number}`
+            : `Terminal ${n.panel.number} · ${words}`;
     }
     // Rows that can open, and job cards with questions, are measured.
     if (TREE_ROW[n.kind]) {
@@ -1680,8 +1680,8 @@ function jobRowContent(node, label) {
   access.dataset.action = 'access';
   access.dataset.job = String(job.id);
   access.title = closed
-    ? 'Closed: other terminals need your permission to use the sessions in this job. Click to open it.'
-    : 'Open: any terminal can use the sessions in this job. Click to close it.';
+    ? 'Closed to other terminals. Click to open it.'
+    : 'Open to other terminals. Click to close it.';
   access.setAttribute('aria-label', access.title);
   access.innerHTML = closed ? ICON.lock : ICON.lockOpen;
   top.append(mark, el('span', 'job-title', job.title), access);
@@ -1700,7 +1700,7 @@ function jobRowContent(node, label) {
     wrap.dataset.action = 'wrap';
     wrap.dataset.job = String(job.id);
     const keep = progress.shared ? ` ${progress.shared === 1 ? 'One session is' : `${progress.shared} sessions are`} also used elsewhere, so ${progress.shared === 1 ? 'it stays' : 'they stay'} open.` : '';
-    wrap.title = (progress.ready ? 'Close the sessions in this job. ' : 'Close the sessions in this job, even the busy ones. ') + 'Their conversations are kept.' + keep;
+    wrap.title = (progress.ready ? 'Closes its sessions.' : 'Closes its sessions, even the busy ones.') + ' Conversations are kept.' + keep;
     return wrap;
   };
   // When the job has finished, the card says what Wrap up does, so nobody has to guess.
@@ -1745,7 +1745,7 @@ function jobRowContent(node, label) {
       b.dataset.action = action;
       b.dataset.job = String(job.id);
       b.dataset.request = r.id;
-      if (action === 'allow' && r.tool === 'SendMessage') b.title = `${r.target.title || r.target.name} also joins the job of ${numLabel(r.from.number)}, so wrapping up either job leaves it open while the other still uses it.`;
+      if (action === 'allow' && r.tool === 'SendMessage') b.title = `${r.target.title || r.target.name} also joins the job of ${numLabel(r.from.number)}`;
       buttons.append(b);
     }
     box.append(buttons);
@@ -2160,7 +2160,7 @@ function updateRestoreHint() {
   const n = restorable.length;
   const button = document.getElementById('empty-restore');
   button.hidden = n === 0;
-  button.firstChild.textContent = `Resume the ${n === 1 ? 'terminal' : `${n} terminals`} from last time `;
+  button.title = n === 1 ? 'The terminal you had open last time' : `The ${n} terminals you had open last time`;
 }
 
 async function restoreWorkspace() {
@@ -2476,7 +2476,7 @@ function drawStatusLine() {
   const item = (n, words, state, title, onClick) => {
     const b = el('button', 'status-item' + (state ? ' ' + state : ''));
     b.type = 'button';
-    b.title = state ? `${words}. ${title}` : title;
+    b.title = state ? `${words} ${title}`.trim() : title;
     b.setAttribute('aria-label', words);
     if (state === 'asking') b.append(el('span', 'need-count', String(n)));
     else if (state) b.append(stateMark(state, 'small'), el('span', null, String(n)));
@@ -2485,11 +2485,11 @@ function drawStatusLine() {
     statusLine.append(b);
   };
   const working = count('working');
-  if (working) item(working, `${working} working`, 'working', 'Click to step through them', () => stepThrough('working'));
-  if (needs) item(needs, needs === 1 ? '1 needs you' : `${needs} need you`, 'asking', 'Click to read what is waiting for your answer (⌘I)', () => openReview());
+  if (working) item(working, `${working} working`, 'working', '', () => stepThrough('working'));
+  if (needs) item(needs, needs === 1 ? '1 needs you' : `${needs} need you`, 'asking', '(⌘I)', () => openReview());
   const done = count('done');
-  if (done) item(done, `${done} finished since you last looked`, 'done', 'Click to step through them', () => stepThrough('done'));
-  if (hidden) item(hidden, `${hidden} in the background`, '', 'Show or hide the Sessions list (⌘J)', () => toggleSidebar());
+  if (done) item(done, `${done} finished`, 'done', '', () => stepThrough('done'));
+  if (hidden) item(hidden, `${hidden} in the background`, '', 'Sessions (⌘J)', () => toggleSidebar());
 }
 
 function drawMentions(panel, children) {
@@ -2501,7 +2501,7 @@ function drawMentions(panel, children) {
   children.forEach((child, i) => {
     const badge = el('button', 'mention');
     badge.append(markEl(child, 'small'), el('span', null, `↗ ${child.name || child.number}`));
-    badge.title = `${child.name || 'Panel ' + child.number}: ${stateWords(child)}. ⌘↓ shows the mentioned sessions.`;
+    badge.title = `${child.name || 'Terminal ' + child.number} · ${stateWords(child)} (⌘↓)`;
     badge.addEventListener('mousedown', (e) => e.stopPropagation());
     badge.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2549,8 +2549,8 @@ function setHarnessPill(panel) {
   if (pill.textContent === label) return;
   const hue = harnessColour(label);
   pill.textContent = label;
-  pill.title = `Harness: ${label}\n${panel.cwd}`;
-  panel.head.querySelector('.num').title = panel.number <= 9 ? `Terminal ${panel.number}. Press ⌘${panel.number} to go to it from anywhere.` : `Terminal ${panel.number}. Press ⌘K and type ${panel.number} to go to it.`;
+  pill.title = tildePath(panel.cwd);
+  panel.head.querySelector('.num').title = `Terminal ${panel.number}`;
   pill.style.setProperty('--hue', hue);
 }
 
@@ -2686,7 +2686,7 @@ async function maybeSuggestExpert(panel, s) {
   const label = found.title || found.summary.replace(/^Expert (in|on)\s+/i, '') || found.id.slice(0, 8);
   box.innerHTML = '';
   const use = el('button', 'expert-use', `Expert: ${label.length > 40 ? label.slice(0, 40) + '…' : label}`);
-  use.title = `${found.summary}\n\nClick to point Claude at this expert session (${found.id.slice(0, 8)}).`;
+  use.title = `${found.summary}\n\nClick to use this expert session.`;
   use.addEventListener('mousedown', (e) => e.stopPropagation());
   use.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -2838,7 +2838,7 @@ function choiceButtons(item, full) {
     const allow = el('button', 'btn primary', 'Allow');
     const deny = el('button', 'btn', 'Deny');
     const r = item.request;
-    if (r.tool === 'SendMessage') allow.title = `${r.target.title || r.target.name} also joins the job of ${numLabel(r.from.number)}, so wrapping up either job leaves it open while the other still uses it.`;
+    if (r.tool === 'SendMessage') allow.title = `${r.target.title || r.target.name} also joins the job of ${numLabel(r.from.number)}`;
     allow.addEventListener('click', () => answerAccess(item, true));
     deny.addEventListener('click', () => answerAccess(item, false));
     box.append(allow, deny);
@@ -2928,7 +2928,7 @@ function drawDock() {
   const head = itemHead(front);
   const expand = el('button', 'head-btn');
   expand.innerHTML = ICON.fill;
-  expand.title = 'Read it in a larger window (⌘I)';
+  expand.title = 'Larger window (⌘I)';
   expand.addEventListener('click', () => openReview(front.id));
   head.append(expand, goKey(front));
   card.append(head, itemSummary(front), choiceButtons(front, false));
@@ -2942,7 +2942,6 @@ function drawDock() {
     row.type = 'button';
     const p = item.panel;
     row.append(stateMark('asking', '', itemKind(item)), harnessPill(p.harnessName || baseName(p.cwd || '')), el('span', 'ask-row-text', itemLine(item)), el('span', 'numchip', numLabel(p.number)));
-    row.title = 'Show this one';
     row.addEventListener('click', () => {
       attention.front = item.id;
       drawDock();
@@ -3197,7 +3196,7 @@ function renderHarnessList() {
   const def = el('div', 'harness-row default');
   const defName = el('span', 'harness-name');
   defName.append(el('span', 'label', 'Default'), el('span', 'detail', 'All other sessions'));
-  defName.title = 'Used by sessions outside a harness, and by any harness setting left on Default';
+  defName.title = 'Used by sessions outside a harness';
   def.append(
     defName,
     select("Claude Code's", MODEL_CHOICES, settings.defaultModel, (v) => saveSettings({ defaultModel: v })),
@@ -3216,7 +3215,7 @@ function renderHarnessList() {
     box.type = 'checkbox';
     box.className = 'switch';
     box.checked = Boolean(h.codeMode);
-    box.title = "Start new sessions here in Claude Code's experimental Code Mode";
+    box.title = 'Start new sessions here in Code Mode';
     box.addEventListener('change', () => saveHarness(h, { codeMode: box.checked }));
     const code = el('span', 'harness-code');
     code.append(box);
@@ -3295,7 +3294,6 @@ const settingsNav = document.getElementById('settings-nav');
 let settingsPage = 'harnesses';
 function showSettingsPage(name) {
   settingsPage = name;
-  if (name === 'tasks') drawTaskList();
   settingsNav.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.page === name));
   form.querySelectorAll('.settings-page').forEach((s) => (s.hidden = s.dataset.page !== name));
 }
@@ -3421,8 +3419,14 @@ document.getElementById('settings-btn').addEventListener('click', openSettings);
 layoutBtn.addEventListener('click', toggleOddLayout);
 document.getElementById('stack-btn').addEventListener('click', toggleStack);
 sideBtn.addEventListener('click', () => toggleSidebar());
+// A button that switches something on and off previews the other state while the mouse is over it.
+// Straight after a press the mouse is still over it, so the preview waits until the mouse has left.
+for (const b of [sideBtn, layoutBtn, document.getElementById('stack-btn')]) {
+  b.addEventListener('click', () => b.classList.add('held'));
+  b.addEventListener('pointerleave', () => b.classList.remove('held'));
+}
 document.getElementById('needs-btn').addEventListener('click', () => openReview());
-document.getElementById('tasks-btn').addEventListener('click', () => openSettings('tasks'));
+document.getElementById('tasks-btn').addEventListener('click', () => openTasks());
 document.getElementById('shortcuts-btn').addEventListener('click', () => toggleShortcuts());
 sideList.addEventListener('keydown', (e) => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('tree-row')) {
@@ -3492,7 +3496,7 @@ api.onMenu('to-background', () => focused && toggleBackground(focused));
 api.onMenu('stack', toggleStack);
 api.onMenu('restore', restoreWorkspace);
 api.onMenu('settings', openSettings);
-api.onMenu('tasks', () => openSettings('tasks'));
+api.onMenu('tasks', () => openTasks());
 
 // ⌘1 to ⌘9 jump to that terminal, showing it if a filter hides it. In the stack view they open a harness.
 window.addEventListener('keydown', (e) => {
@@ -3523,7 +3527,7 @@ window.addEventListener('keydown', (e) => {
   } else if (e.metaKey && (e.key === '?' || e.key === '/')) {
     e.preventDefault();
     toggleShortcuts();
-  } else if (e.key === 'Escape' && view === 'stack' && !searchDialog.open && !settingsDialog.open && !shortcutsDialog.open) {
+  } else if (e.key === 'Escape' && view === 'stack' && !searchDialog.open && !settingsDialog.open && !shortcutsDialog.open && !tasksDialog.open) {
     toggleStack();
   }
 });
@@ -3765,7 +3769,7 @@ function showOpenedNotice(from, panel, task) {
 // Any Claude session can schedule a task with the panels schedule_task tool. The app checks the clock and,
 // when a task is due, a reminder card appears here. Accept opens the task's harness in a new background
 // terminal with the saved prompt, as a job of its own. Snooze and Skip only answer this one reminder.
-// Editing and deleting happen only on the Scheduled tasks page in Settings.
+// Editing and deleting happen only in the Scheduled tasks window.
 
 const SNOOZE_CHOICES = [
   ['15 minutes', 15],
@@ -3851,7 +3855,7 @@ function fillReminder(card, t) {
   const buttons = el('div', 'reminder-buttons');
   const accept = el('button', 'btn primary', 'Accept');
   accept.type = 'button';
-  accept.title = `Open ${taskPlace(t)} in a new background terminal and give it this prompt.`;
+  accept.title = `Runs in a new background terminal in ${taskPlace(t)}`;
 
   // Snooze: the main part snoozes for an hour, and the arrow opens the other times.
   const snooze = el('div', 'split-btn');
@@ -3859,7 +3863,7 @@ function fillReminder(card, t) {
   snoozeMain.type = 'button';
   const snoozeMore = el('button', 'btn split-arrow');
   snoozeMore.type = 'button';
-  snoozeMore.title = 'Choose how long to snooze';
+  snoozeMore.title = 'Snooze for longer';
   snoozeMore.innerHTML = ICON.down;
   // The menu sits on the page itself, so the edge of the card and of the list of cards cannot cut it off.
   const menu = el('div', 'snooze-menu');
@@ -3885,7 +3889,7 @@ function fillReminder(card, t) {
 
   const skip = el('button', 'btn', 'Skip this time');
   skip.type = 'button';
-  skip.title = t.schedule.repeat === 'once' ? 'Do not run it. It will not remind you again.' : 'Do not run it this time. It still runs next time.';
+  skip.title = t.schedule.repeat === 'once' ? 'It will not remind you again' : 'It still runs next time';
   buttons.append(accept, snooze, skip);
   card.append(buttons, error);
 
@@ -3935,7 +3939,7 @@ function showAccepted(card, t, panel) {
   const head = el('div', 'note-head');
   const go = el('button', 'numchip key-btn', numLabel(panel.number));
   go.type = 'button';
-  go.title = `Go to terminal ${panel.number}. It is running in the background, as its own job.`;
+  go.title = `Go to terminal ${panel.number}`;
   go.setAttribute('aria-label', go.title);
   go.addEventListener('click', () => {
     removeReminder(t.id);
@@ -3953,7 +3957,7 @@ function showAccepted(card, t, panel) {
 // Opens the task's harness in a new background terminal, with the saved prompt, as a job of its own.
 async function openScheduledTask(t) {
   if (!(await api.folderExists(t.folder))) {
-    throw new Error(`The folder for this task no longer exists: ${t.folder}. Edit the task in Settings, Scheduled tasks.`);
+    throw new Error(`The folder for this task no longer exists: ${t.folder}. Edit the task in Scheduled tasks.`);
   }
   const panel = addPanel(undefined, { quiet: true, inBackground: true });
   const job = newJob(panel, t.title);
@@ -3981,7 +3985,7 @@ function confirmSchedule(t) {
     card.append(el('div', 'reminder-meta', `${t.scheduleText}. It first runs ${t.nextRunText}.`));
     const prompt = el('div', 'reminder-prompt full', t.prompt);
     card.append(prompt);
-    card.append(el('div', 'reminder-note', 'It only runs if you accept its reminder. You can edit or delete it later in Settings, Scheduled tasks.'));
+    card.append(el('div', 'reminder-note', 'It only runs if you accept its reminder. You can edit or delete it later in Scheduled tasks.'));
     const buttons = el('div', 'reminder-buttons');
     const save = el('button', 'btn primary', 'Save');
     const no = el('button', 'btn', "Don't save");
@@ -4008,13 +4012,29 @@ document.addEventListener('click', (e) => {
 api.onTasksDue(drawReminders);
 api.pendingTasks().then(drawReminders);
 
-// ---------- The Scheduled tasks page in Settings ----------
+// ---------- The Scheduled tasks window ----------
 
+// It opens from the strip, from ⌘K and from the app's menu. It lists every task, and it is the only place
+// to edit or delete one. Each change is saved straight away, so the window has no Save button.
+const tasksDialog = document.getElementById('tasks-dialog');
 const taskList = document.getElementById('task-list');
 let editingTask = null; // the id of the task being edited, so a refresh does not throw the edit away
 
+function openTasks() {
+  if (tasksDialog.open) return;
+  drawTaskList();
+  tasksDialog.showModal();
+  tasksDialog.focus(); // so the Close button does not start with a ring round it
+}
+document.getElementById('tasks-close').addEventListener('click', () => tasksDialog.close());
+tasksDialog.addEventListener('close', () => setFocus(focused));
+// A click on the dimmed area around the window closes it.
+tasksDialog.addEventListener('click', (e) => {
+  if (e.target === tasksDialog) tasksDialog.close();
+});
+
 api.onTasksChanged(() => {
-  if (settingsDialog.open && settingsPage === 'tasks' && !editingTask) drawTaskList();
+  if (tasksDialog.open && !editingTask) drawTaskList();
 });
 
 function taskState(t) {
