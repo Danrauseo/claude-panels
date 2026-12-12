@@ -571,6 +571,7 @@ code { font-family: var(--mono); font-size: 12px; color: var(--text); }
 .item.two-line .row { display: flex; gap: 8px; align-items: center; }
 .item.two-line .label { flex: 1; }
 .item .row .harness { font-size: 12px; max-width: 160px; }
+.item .row .numchip { min-width: 0; padding: 0; background: none; border-color: transparent; }
 .list .none { color: var(--muted); padding: 6px 9px; }
 /* Something went wrong: a pink disc, then the words in the normal colour. */
 .error { padding: 6px 9px; }
@@ -597,9 +598,6 @@ code { font-family: var(--mono); font-size: 12px; color: var(--text); }
 .empty p { margin: 0 0 18px; color: var(--muted); font-size: 13px; line-height: 1.55; }
 .empty-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .empty-actions .btn { height: 32px; padding: 0 12px 0 13px; font-size: 13px; }
-.empty .shortcuts { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--border); }
-.shortcuts { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; color: var(--muted); font-size: 13px; }
-.shortcuts kbd { justify-self: start; }
 
 /* ---------- Windows over the app ---------- */
 
@@ -731,7 +729,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 #shortcuts-dialog { width: 900px; max-height: 88vh; overflow: auto; padding: 20px 24px 22px; }
 .shortcuts-head { display: flex; align-items: center; gap: 14px; margin-bottom: 4px; }
 .shortcuts-head h2 { margin: 0; }
-.shortcuts-head .hints { margin: 0; padding: 0; }
 .shortcut-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; }
 .shortcut-columns h3 { margin: 18px 0 8px; font-size: 12px; font-weight: 400; color: var(--faint); }
 .shortcut-guide {
@@ -755,7 +752,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .stack { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px 20px; }
 .stack-head { display: flex; align-items: center; gap: 14px; margin: 4px 2px 12px; }
 .stack-title { font-size: 13px; font-weight: 600; }
-.stack-head .hints { margin: 0; padding: 0; }
 .stack-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 10px; }
 .stack-empty { color: var(--muted); padding: 30px 2px; }
 
@@ -771,8 +767,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .card-head .num { min-width: 18px; padding: 0 4px; font: 400 12px/16px var(--ui); text-align: center; color: var(--muted); background: rgb(var(--ink) / 0.05); border: 1px solid rgb(var(--ink) / 0.1); border-radius: var(--r1); }
 .card-head .name { font-weight: 600; color: var(--text); }
-.card-head .path { color: var(--faint); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card-head .count { color: var(--muted); white-space: nowrap; }
 
 .sess { display: grid; grid-template-columns: 12px 1fr auto; column-gap: 8px; align-items: center; padding: 4px; border-radius: var(--r1); }
 .sess:hover { background: var(--hover); }
@@ -805,7 +799,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
   box-shadow: var(--float);
   font-size: 12px;
 }
-.mention-list-head { color: var(--faint); font-size: 12px; padding: 3px 7px 5px; }
 .mention-row { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: var(--r2); cursor: pointer; }
 .mention-row.selected, .mention-row:hover { background: var(--lifted); }
 .mention-row .about { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -946,9 +939,12 @@ dialog.review[open] { display: flex; flex-direction: column; }
   font-size: 12px;
   animation: drop-in var(--slow) var(--ease);
 }
-.note-head { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; font-weight: 400; }
-.note-head .link-btn { margin-left: auto; font-size: 12px; font-weight: 400; }
-.note-head .link-btn + .link-btn { margin-left: 6px; }
+.note-head { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; }
+.note-head .key-btn { margin-left: auto; }
+.note-icon { display: grid; color: var(--ask); }
+.note-gap { flex: 1; }
+.note-head .link-btn { margin-left: auto; }
+.note-head .key-btn + .link-btn { margin-left: 4px; }
 .note-text { color: var(--muted); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 @keyframes drop-in { from { opacity: 0; transform: translateY(-6px); } }
 
@@ -1133,8 +1129,7 @@ dialog.review[open] { display: flex; flex-direction: column; }
 }
 .peek.open { transform: none; opacity: 1; }
 .peek-bar { height: 36px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 0 0 6px; }
-.peek-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
-.peek-label .numchip { margin-right: 4px; color: var(--text); }
+.peek-label { flex: 1; }
 .peek-bar .btn { height: 26px; font-size: 12px; }
 .peek-body { flex: 1; min-height: 0; display: flex; }
 .peek-body > .panel { flex: 1; }
@@ -1171,7 +1166,7 @@ dialog.review[open] { display: flex; flex-direction: column; }
 .reminder-card.leaving { opacity: 0; transform: translateX(12px); }
 .reminder-card .note-head { color: var(--muted); font-weight: 400; }
 .reminder-card .note-head .harness { font-size: 12px; }
-.reminder-title { color: var(--text); font-weight: 400; font-size: 13px; margin: 3px 0; }
+.reminder-title { color: var(--text); font-weight: 600; font-size: 13px; margin: 3px 0; }
 .reminder-meta { color: var(--muted); }
 .reminder-note { color: var(--faint); margin-top: 6px; }
 .reminder-prompt {

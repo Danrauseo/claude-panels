@@ -248,17 +248,21 @@ class KeyList {
         continue;
       }
       const index = this.items.indexOf(entry);
-      const row = el('div', 'item' + (entry.when ? ' two-line' : ''));
-      if (entry.when) {
+      // A terminal or a past session has two lines: its mark, harness and name, then its folder. An open
+      // terminal ends with its key and a past session ends with how long ago it was used.
+      const twoLine = Boolean(entry.when || entry.state !== undefined);
+      const row = el('div', 'item' + (twoLine ? ' two-line' : ''));
+      if (twoLine) {
         const top = el('div', 'row');
-        if (entry.state !== undefined) top.append(el('span', `mark small ${entry.state}`));
-        if (entry.num) top.append(el('span', 'numchip', entry.num));
+        if (entry.state !== undefined) top.append(stateMark(entry.state, 'small', entry.kind || entry.state));
         if (entry.harness) {
           const pill = el('span', 'harness', entry.harness);
           pill.style.setProperty('--hue', harnessColour(entry.harness));
           top.append(pill);
         }
-        top.append(el('span', 'label', entry.label), el('span', 'when', entry.when));
+        top.append(el('span', 'label', entry.label));
+        if (entry.when) top.append(el('span', 'when', entry.when));
+        if (entry.num) top.append(el('span', 'numchip', entry.num));
         row.append(top, el('div', 'detail', entry.detail || ''));
       } else {
         row.append(el('span', 'label', entry.label), el('span', 'detail', entry.detail || ''));
@@ -655,9 +659,7 @@ function showPicker(panel) {
   input.placeholder = 'Type / for a harness, or paste a folder path';
   input.spellcheck = false;
   const list = el('div', 'list');
-  const hints = el('div', 'hints');
-  hints.innerHTML = '<kbd>↑</kbd><kbd>↓</kbd> choose &nbsp; <kbd>↵</kbd> start Claude &nbsp; <kbd>⌘O</kbd> browse &nbsp; <kbd>esc</kbd> close';
-  inner.append(input, list, hints);
+  inner.append(input, list);
   picker.append(inner);
   panel.body.append(picker);
 
@@ -726,8 +728,8 @@ function buildSearchEntries(query) {
         label: p.about || p.title,
         num: numLabel(p.number),
         state: stateOf(p),
+        kind: markKind(p),
         harness: p.harnessName || baseName(p.cwd),
-        when: stateWords(p) + (p.inBackground ? ' · in the background' : ''),
         detail: tildePath(p.cwd),
         title: p.cwd,
         run: () => {
@@ -1274,6 +1276,8 @@ const ICON = {
   toGrid: '<svg class="lu" viewBox="0 0 24 24"><path d="m18 9-6-6-6 6" /><path d="M12 3v14" /><path d="M5 21h14" /></svg>',
   lock: '<svg class="lu" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>',
   lockOpen: '<svg class="lu" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 9.9-1" /></svg>',
+  tasks: '<svg class="lu" viewBox="0 0 24 24"><path d="M16 2v3" /><path d="M17 15.5v1.7l1 .625" /><path d="M21 8.936V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.935" /><path d="M3 9h9.873" /><path d="M8 2v3" /><circle cx="17" cy="17" r="5" /></svg>',
+  down: '<svg class="lu" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>',
   chevron: '<svg class="lu" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></svg>',
 };
 
@@ -1323,11 +1327,6 @@ function showPeek(panel) {
   if (view === 'stack') showGrid();
   peeked = panel;
   peekBody.append(panel.el);
-  const label = document.getElementById('peek-label');
-  label.replaceChildren(
-    el('span', 'numchip', numLabel(panel.number)),
-    document.createTextNode(` Running in the background${panel.openedBy ? `, opened by terminal ${panel.openedBy}` : ''}. It keeps working when you hide it.`)
-  );
   peekEl.hidden = false;
   requestAnimationFrame(() => peekEl.classList.add('open'));
   setFocus(panel);
@@ -1660,11 +1659,6 @@ function endJob(id) {
   saveWorkspace();
 }
 
-function jobAge(job) {
-  const mins = Math.max(0, Math.floor((Date.now() - (job.created || Date.now())) / 60000));
-  return mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h`;
-}
-
 // A job's card: its mark, name, age and lock, then who owns it and how its sessions are doing. Once
 // everything it would close has finished, the card says so and shows Wrap up with what that does.
 // Opening the card shows what the owner last said, its tools, and the buttons to open or close the job
@@ -1689,8 +1683,7 @@ function jobRowContent(node, label) {
     : 'Open: any terminal can use the sessions in this job. Click to close it.';
   access.setAttribute('aria-label', access.title);
   access.innerHTML = closed ? ICON.lock : ICON.lockOpen;
-  const age = jobAge(job);
-  top.append(mark, el('span', 'job-title', job.title), el('span', 'tree-time', age), access);
+  top.append(mark, el('span', 'job-title', job.title), access);
   parts.push(top);
 
   // Who owns the job and how its sessions are doing.
@@ -1726,7 +1719,7 @@ function jobRowContent(node, label) {
     parts.push(done);
   }
 
-  let sig = `j|${job.title}|${job.access}|${state}|${markKind(p)}|${age}|${progress.ready}|${progress.shared}|${progress.text}|${n}|${job.wrapping}|${label}|${expanded}`;
+  let sig = `j|${job.title}|${job.access}|${state}|${markKind(p)}|${progress.ready}|${progress.shared}|${progress.text}|${n}|${job.wrapping}|${label}|${expanded}`;
   if (expanded) {
     const { more, sig: moreSig } = expandedContent(p, node.key, `${numLabel(owner)} ${label}`);
     const actions = el('span', 'map-actions');
@@ -1995,6 +1988,7 @@ let stackGroups = [];
 
 function showGrid() {
   view = 'grid';
+  document.getElementById('stack-btn').classList.remove('on');
   clearInterval(stackTimer);
   stackEl.hidden = true;
   grid.hidden = false;
@@ -2005,6 +1999,7 @@ function showGrid() {
 
 function showStack() {
   view = 'stack';
+  document.getElementById('stack-btn').classList.add('on');
   grid.hidden = true;
   stackEl.hidden = false;
   applyLayout();
@@ -2087,19 +2082,15 @@ function drawStack(activity) {
   stackGroups = openGroups();
   stackCards.innerHTML = '';
   if (!stackGroups.length) {
-    stackCards.append(el('div', 'stack-empty', 'No harnesses are open. Press ⌘N to start a terminal.'));
+    stackCards.append(el('div', 'stack-empty', 'No harnesses are open.'));
     return;
   }
   stackGroups.forEach((group, i) => {
     const card = el('div', 'card');
     const head = el('div', 'card-head');
-    const open = group.panels.length;
-    head.append(
-      el('span', 'num', i < 9 ? `⌘${i + 1}` : ''),
-      el('span', 'name', group.name),
-      el('span', 'path', tildePath(group.path)),
-      el('span', 'count', `${open} open`)
-    );
+    const name = el('span', 'name', group.name);
+    name.title = tildePath(group.path);
+    head.append(el('span', 'num', i < 9 ? `⌘${i + 1}` : ''), name);
     card.append(head);
     card.addEventListener('click', () => openGroup(group.key));
 
@@ -2109,15 +2100,15 @@ function drawStack(activity) {
     for (const p of group.panels.filter((x) => x.running)) {
       const s = inGroup.find((x) => x.id === p.sessionId);
       const act = activity[p.sessionId] || {};
-      // The same words as everywhere else, with what Claude is running when it is working.
-      let text = stateWords(p);
-      if (p.needsApproval) text = 'Needs you';
-      else if (act.pending) text = `Running ${act.pending}`;
-      else if (act.working) text = 'Thinking…';
-      if (act.agents?.length) text += `  ·  ${act.agents.length} subagent${act.agents.length === 1 ? '' : 's'} working`;
-      if (act.background?.length) text += `  ·  in the background: ${act.background.join(', ')}`;
+      // The mark says the state. The line under the name only adds what the mark cannot: what Claude is
+      // running, its subagents and its background commands.
+      const more = [];
+      if (act.pending && !p.needsApproval) more.push(`Running ${act.pending}`);
+      if (act.agents?.length) more.push(`${act.agents.length} subagent${act.agents.length === 1 ? '' : 's'} working`);
+      if (act.background?.length) more.push(`in the background: ${act.background.join(', ')}`);
+      const text = more.join('  ·  ');
       lines.push(
-        sessionLine((s && displayTitle(s)) || p.title || 'New session', s ? timeAgo(s.updated) : 'now', true, text,
+        sessionLine((s && displayTitle(s)) || p.title || 'New session', '', true, text,
           Boolean(act.pending || act.working || act.background?.length), () => openGroup(group.key, p), '', stateOf(p), markKind(p))
       );
     }
@@ -2639,7 +2630,6 @@ function drawMentionList(panel) {
   if (!items.length) return closeMentionList(panel);
   panel.mentionIndex = Math.min(panel.mentionIndex, items.length - 1);
   list.innerHTML = '';
-  list.append(el('div', 'mention-list-head', 'Terminals · ↑↓ ↵ to pick · esc'));
   items.slice(0, 8).forEach((p, i) => {
     const row = el('div', 'mention-row' + (i === panel.mentionIndex ? ' selected' : ''));
     row.append(markEl(p, 'small'), el('span', 'numchip', numLabel(p.number)), harnessPill(p.harnessName || baseName(p.cwd)), el('span', 'about', p.about || p.name));
@@ -3748,8 +3738,11 @@ function showOpenedNotice(from, panel, task) {
     x.style.setProperty('--hue', harnessColour(label));
     return x;
   };
-  head.append(el('span', 'numchip', numLabel(from.number)), pill(from), el('span', null, 'opened'), el('span', 'numchip', numLabel(panel.number)), pill(panel));
-  const go = el('button', 'link-btn', 'Go to it');
+  head.append(pill(from), el('span', null, 'opened'), pill(panel));
+  const go = el('button', 'numchip key-btn', numLabel(panel.number));
+  go.type = 'button';
+  go.title = `Go to terminal ${panel.number}`;
+  go.setAttribute('aria-label', go.title);
   go.addEventListener('click', () => {
     box.remove();
     showPanel(panel);
@@ -3793,10 +3786,16 @@ function harnessPill(label) {
 
 const taskPlace = (t) => t.harness || baseName(t.folder);
 
-function cardHead(label, { onClose = null, pill = null } = {}) {
+function cardHead(label, { onClose = null, pill = null, icon = null, tip = '' } = {}) {
   const head = el('div', 'note-head');
-  head.append(el('span', null, label));
+  if (icon) {
+    const picture = el('span', 'note-icon');
+    picture.innerHTML = icon;
+    picture.title = tip;
+    head.append(picture);
+  }
   if (pill) head.append(harnessPill(pill));
+  if (label) head.append(el('span', null, label));
   if (onClose) {
     const close = el('button', 'link-btn', '×');
     close.title = 'Dismiss';
@@ -3837,7 +3836,7 @@ function drawReminders(list) {
 function fillReminder(card, t) {
   card.replaceChildren();
   card.menu?.remove();
-  const head = cardHead('Scheduled task ready', { pill: taskPlace(t) });
+  const head = cardHead('', { pill: taskPlace(t), icon: ICON.tasks, tip: 'A scheduled task is ready to run' });
   card.append(head, el('div', 'reminder-title', t.title));
   const missed = t.pending?.missed > 1 ? ` It was due ${t.pending.missed} times while you were away.` : '';
   card.append(el('div', 'reminder-meta', `${t.scheduleText}.${missed}`));
@@ -3859,7 +3858,7 @@ function fillReminder(card, t) {
   const snoozeMore = el('button', 'btn split-arrow');
   snoozeMore.type = 'button';
   snoozeMore.title = 'Choose how long to snooze';
-  snoozeMore.innerHTML = '<svg viewBox="0 0 10 10"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  snoozeMore.innerHTML = ICON.down;
   // The menu sits on the page itself, so the edge of the card and of the list of cards cannot cut it off.
   const menu = el('div', 'snooze-menu');
   menu.hidden = true;
@@ -3930,21 +3929,21 @@ function showAnswered(card, t, text) {
 function showAccepted(card, t, panel) {
   card.dataset.state = 'accepted';
   card.menu?.remove();
-  const head = cardHead('Scheduled task accepted', { onClose: () => removeReminder(t.id), pill: taskPlace(t) });
-  const go = el('button', 'btn primary', 'Go to terminal');
+  // The task has started: a working mark, its harness, and the key that goes to its terminal.
+  const head = el('div', 'note-head');
+  const go = el('button', 'numchip key-btn', numLabel(panel.number));
   go.type = 'button';
+  go.title = `Go to terminal ${panel.number}. It is running in the background, as its own job.`;
+  go.setAttribute('aria-label', go.title);
   go.addEventListener('click', () => {
     removeReminder(t.id);
     if (panels.includes(panel)) showPanel(panel);
   });
-  const buttons = el('div', 'reminder-buttons');
-  buttons.append(go);
-  card.replaceChildren(
-    head,
-    el('div', 'reminder-title', t.title),
-    el('div', 'reminder-meta', `Running in terminal ${panel.number} in the background, as its own job.`),
-    buttons
-  );
+  const close = el('button', 'link-btn', '×');
+  close.title = 'Dismiss';
+  close.addEventListener('click', () => removeReminder(t.id));
+  head.append(stateMark('working'), harnessPill(taskPlace(t)), el('span', 'note-gap'), go, close);
+  card.replaceChildren(head, el('div', 'reminder-title', t.title));
   card.classList.add('swapped');
   setTimeout(() => removeReminder(t.id), 60000);
 }
