@@ -128,6 +128,12 @@ Each harness row on the Harnesses page of Settings has a **Code Mode** box. When
 - Changing the box does not change sessions that are already open.
 - Code Mode needs Claude Code 2.1.323 or newer. It is experimental, and it does not work with Remote Control.
 
+## The strip on the left
+
+A narrow strip down the left side of the window has one button for each of the app's main actions. From the top they are New terminal, the Sessions list, What needs you, the stack view and Scheduled tasks. Keyboard shortcuts and Settings are at the bottom. The What needs you button shows an amber number when anything is waiting for your answer. Hold the mouse over a button to see its name and its shortcut.
+
+The icons in the strip and on the other buttons are from [Lucide](https://lucide.dev), under the ISC licence. A copy of the licence is in `renderer/lucide-licence.txt`.
+
 ## What each terminal shows
 
 Each terminal's top bar reads from left to right: a mark that shows how the session is doing, its number, its harness and what the session is about. Buttons to move it to the background, fill the window and close it appear when you move the mouse over a terminal.
@@ -136,27 +142,28 @@ Each terminal's top bar reads from left to right: a mark that shows how the sess
 
   | Mark | State | What it means |
   | --- | --- | --- |
-  | Green with a slow ring | Working | Claude is in the middle of a turn |
-  | Amber with a ring | Needs you | Claude stopped at an approval or a question |
-  | Solid cream | Finished | Claude finished while you were looking elsewhere. Looking at the terminal clears it |
-  | Hollow | Ready | Claude has finished and you have seen it |
-  | Faded | Ended | The session has ended |
-  | Broken outline | Stopped by an error | Claude stopped because of an error |
+  | Green ring with a turning arc | Working | Claude is in the middle of a turn |
+  | Amber disc with a question mark | A question for you | Claude stopped to ask you something |
+  | Amber disc with two bars | Waiting for your OK | Claude stopped before doing something that needs your approval |
+  | Cream disc with a tick | Finished | Claude finished while you were looking elsewhere. Looking at the terminal clears it |
+  | Grey ring | Ready | Claude has finished and you have seen it |
+  | Grey dashed ring | Ended | The session has ended |
+  | Pink disc with an exclamation mark | Stopped by an error | Claude stopped because of an error |
 
-  A circle is a folder, a rounded square is a Git repository and a diamond is a job. Each place that shows a mark also says the state in words, so nothing depends on colour alone.
+  Every mark is drawn on the same circle. An outline is a quiet state, and a filled mark is one to look at. Each state has its own picture as well as its own colour, so nothing depends on colour alone. Hold the mouse over a mark to read the state in words.
 - **The number** is drawn as a key, such as ⌘5, because that key goes to the terminal. Terminals above 9 show a plain number. Press ⌘K and type the number to go to one of those.
-- **The harness** is shown in its own colour. Each harness always gets the same colour, so you can tell at a glance which one a terminal is in. The terminal you are using has an outline in the accent colour, and the others have dimmer top bars.
+- **The harness** has a short bar in its own colour before its name. Each harness always gets the same colour, so you can tell at a glance which one a terminal is in. The terminal you are using has a ring in the accent colour, and the others have dimmer top bars.
 - **Subagents.** When Claude starts subagents, a small spinning label shows how many are working, for example "2 subagents". Hover over it to see what each one is doing and how long it has been running. It goes away when they finish.
 - **What it is about** comes from a name you set with `/rename`. Otherwise the app asks Claude's smallest model, Haiku, for a short title after your first message, and refreshes it at most every 15 minutes as you give new requests. This costs a tiny amount per session. You can turn it off in Settings. (Claude Code writes its own titles only for sessions without a name, and the app names each session after its panel so that `@2` works.)
 - A name you set with `/rename` also becomes the name other sessions use to reach that terminal.
 
-The line at the bottom of the window counts your terminals, how many are working, how many need you, how many have finished since you last looked, and how many are in the background. Each count is a button. Clicking "working" or "finished" steps through those terminals, and clicking "need you" opens the larger window described below.
+The line at the bottom of the window counts how many terminals are working, how many need you, how many have finished since you last looked, and how many are in the background. Working and finished show as their mark and a number. What needs you is a number on an amber disc, the same as on the strip. Hold the mouse over a count to read it in words. Each count is a button. Clicking the working or the finished count steps through those terminals, and clicking the amber number opens the larger window described below.
 
 ## What needs you
 
 Anything that is waiting for your answer shows in two places.
 
-**A card in the terminal you are using.** When a terminal you are not looking at stops to ask for your approval, or asks you a multiple choice question, a card appears at the bottom right of the terminal you are using. It shows which terminal is asking, what it wants, and its choices as buttons. Click a choice to answer it without leaving your terminal, or click **Go to it** to switch to that terminal. Choices that need you to type, such as "Type something", take you to that terminal. If more than one thing is waiting, the card shows the oldest one in full and one line for each of the others. Click a line to bring that one to the front.
+**A card in the terminal you are using.** When a terminal you are not looking at stops to ask for your approval, or asks you a multiple choice question, a card appears at the bottom right of the terminal you are using. It starts with the mark for a question or for an approval and the harness that is asking, then shows what it wants and its choices as buttons. The recommended choice is the button in the accent colour. Click a choice to answer it without leaving your terminal, or click the terminal's key at the top right of the card, such as ⌘3, to switch to that terminal. Choices that need you to type, such as "Type something", take you to that terminal. If more than one thing is waiting, the card shows the oldest one in full and one line for each of the others. Click a line to bring that one to the front.
 
 **A larger window, on ⌘I.** It shows one request at a time with room to read it, and you answer it there with a click or by pressing the choice's number. ← and → move between requests. The window has a layout for each kind of request:
 
@@ -180,13 +187,13 @@ Claude in one terminal can open a new terminal when part of its work belongs in 
 
 Claude can also open terminals and wait for all of them. It opens each one with `wait` set to true, and then calls `wait_for_report` with their numbers. Each new session hands in its report with the `report_back` tool instead of sending a message, and `wait_for_report` returns all the reports together when every terminal has finished. It also returns if a terminal ends or closes without reporting, or after 30 minutes (Claude can ask for up to two hours), and Claude can call it again to keep waiting. While it waits, a terminal that needs you still shows its approval card, and its row in the Sessions list says **Reported back** once it has handed in its report. In Code Mode, Claude can open the terminals and wait for them from one piece of code.
 
-By default the new session runs in the background, so it does not take a panel. It appears in the Sessions list on the right of the window, under the job it was opened for. Claude can ask for a normal panel instead, when you will want to watch the new session or type into it. A panel opened this way does not change what you are looking at, and a small notice at the top right says which terminal opened it, with a **Go to it** button.
+By default the new session runs in the background, so it does not take a panel. It appears in the Sessions list on the left of the window, under the job it was opened for. Claude can ask for a normal panel instead, when you will want to watch the new session or type into it. A panel opened this way does not change what you are looking at, and a small notice at the top right says which terminal opened it, with a **Go to it** button.
 
 ## Background sessions
 
 A background session is a normal Claude Code terminal that keeps running without a panel on screen. Sessions that Claude opens with `open_terminal` start in the background, and you can move any terminal there yourself with ⌘B or the button in its top bar.
 
-- **The Sessions list** on the right of the window lists every open terminal once, in up to three parts. **Jobs** has a card for each job, with the sessions working on it under the card. **Background** has the background sessions that are in no job. **On screen** has the other terminals that have a panel. Each session shows its mark, what it is about, its number, its harness and its state in words. The subagents a session is running hang under it. New sessions and subagents grow out of the row above them, and when one finishes it moves back up into that row. The list opens by itself when the first background session starts or a terminal starts running subagents, and a list that opened by itself closes when none are left. ⌘J or the **Sessions** button at the top shows or hides it at any time. The number on the button counts background sessions and running subagents.
+- **The Sessions list**, beside the strip on the left of the window, lists every open terminal once, in up to three parts. **Jobs** has a card for each job, with the sessions working on it under the card. **Background** has the background sessions that are in no job. **On screen** has the other terminals that have a panel. Each session shows its mark, what it is about and its key, with its harness on the line under that. The subagents a session is running hang under it. New sessions and subagents grow out of the row above them, and when one finishes it moves back up into that row. The list opens by itself when the first background session starts or a terminal starts running subagents, and a list that opened by itself closes when none are left. ⌘J or the **Sessions** button at the top shows or hides it at any time. The number on the button counts background sessions and running subagents.
 - **Looking at one.** Click a session in the list, or press its number, to show its terminal in a drawer over your panels. You can read it and type into it there. Click the arrow to hide the drawer again.
 - **Open as a panel** in the drawer, or ⌘B, gives the session a panel of its own again.
 - **Questions.** When a background session asks for your approval, the card appears in the panel you are using, and ⌘I shows it in full, as for any other terminal.
@@ -200,11 +207,10 @@ A **job** is one piece of work, done by terminals that one terminal (the owner) 
 
 The Sessions list draws each job as a map of the work:
 
-- **Marks.** Each session has the mark described under "What each terminal shows". A circle is a folder, a rounded square is a Git repository, and a diamond is a job.
+- **Marks.** Each session has the mark described under "What each terminal shows". A job's card has a mark too. It shows how the job's own terminal is doing.
 - **Who asked whom.** A session that another session in the job asked for help hangs under the one that asked. Rows keep their place once they appear.
 - **Lit lines.** The line to a session lights up while a question to it is open. It drops back to a plain line once the session has answered, by messaging back, by handing in its report, or, for a plain message, by finishing its turn.
-- **Tools.** Small labels under each row show the tools the session has used, grouped by what they are for, such as Files, Tests, GitHub, Slack or BigQuery. A label is green while the session is using that tool, and amber while it waits for your approval to use it. A row shows the three most recent, with a count of the rest.
-- **Opening a row.** Click a row to see the last thing Claude said and a line for each tool, such as "Read 9 · changed 1". Click a tool to see its recent commands. Click the row again to close it. A job's card opens in the same way, with the buttons to open or close the job to other terminals and to wrap it up.
+- **Opening a row.** Click a row to see the last thing Claude said and a line for each kind of tool the session has used, such as Files, Tests, GitHub, Slack or BigQuery, with what it did, such as "Read 9 · changed 1". A tool the session is using now has a green disc after its name, and one that is waiting for your approval has an amber disc. Click a tool to see its recent commands. Click the row again to close it. A job's card opens in the same way, with the buttons to open or close the job to other terminals and to wrap it up.
 - **Borrowed sessions.** When a session in a job sends a message to a terminal that is not in any job, that terminal joins the job, under the session that asked. Wrap up leaves it open, because it was not opened for the job.
 
 - **Which job a terminal joins.** When Claude opens a terminal with `open_terminal`, it gives a job name. Terminals with the same job name go in the same job, and a new name starts a new job. With no name, the terminal joins the job the owner used last.
