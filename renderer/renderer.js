@@ -40,6 +40,7 @@ let restorable = []; // panels open when the app last closed, restored with ⌘R
 // time can be looked at in the peek drawer.
 let peeked = null; // the background panel shown in the peek drawer
 let sidebarOpen = false;
+let sidebarAuto = false; // true when the list opened by itself, so it may also close by itself
 let backgroundCount = 0;
 let busyCount = 0; // panels on screen that are running subagents, last time the sidebar was drawn
 // A job is one piece of work, done by terminals that one terminal (its owner) has opened. An owner can
@@ -175,6 +176,40 @@ function el(tag, className, text) {
   return node;
 }
 
+// A question in the app's own window, in place of the plain system one. Resolves to true or false.
+const confirmDialog = document.getElementById('confirm-dialog');
+let confirmDone = null;
+confirmDialog.addEventListener('close', () => {
+  const done = confirmDone;
+  confirmDone = null;
+  done?.(confirmDialog.returnValue === 'ok');
+  if (!document.querySelector('dialog[open]')) setFocus(focused);
+});
+
+function askConfirm({ title, text = '', ok = 'OK', cancel = 'Cancel', danger = false }) {
+  const okBtn = document.getElementById('confirm-ok');
+  const cancelBtn = document.getElementById('confirm-cancel');
+  // A second question while one is showing answers the first one with no.
+  confirmDone?.(false);
+  document.getElementById('confirm-title').textContent = title;
+  document.getElementById('confirm-text').textContent = text;
+  okBtn.textContent = ok;
+  okBtn.classList.toggle('danger', danger);
+  cancelBtn.textContent = cancel || '';
+  cancelBtn.hidden = !cancel;
+  return new Promise((resolve) => {
+    confirmDone = resolve;
+    confirmDialog.returnValue = 'cancel';
+    if (!confirmDialog.open) confirmDialog.showModal();
+    okBtn.focus();
+  });
+}
+
+// A message with one button.
+function tell(title, text) {
+  return askConfirm({ title, text, ok: 'OK', cancel: null });
+}
+
 async function saveSettings(changes) {
   settings = { ...settings, ...(await api.setSettings(changes)) };
 }
@@ -216,6 +251,8 @@ class KeyList {
       const row = el('div', 'item' + (entry.when ? ' two-line' : ''));
       if (entry.when) {
         const top = el('div', 'row');
+        if (entry.state !== undefined) top.append(el('span', `mark small ${entry.state}`));
+        if (entry.num) top.append(el('span', 'numchip', entry.num));
         if (entry.harness) {
           const pill = el('span', 'harness', entry.harness);
           pill.style.setProperty('--hue', harnessColour(entry.harness));
@@ -225,6 +262,7 @@ class KeyList {
         row.append(top, el('div', 'detail', entry.detail || ''));
       } else {
         row.append(el('span', 'label', entry.label), el('span', 'detail', entry.detail || ''));
+        if (entry.kbd) row.append(el('kbd', null, entry.kbd));
       }
       row.title = entry.title || '';
       row.classList.toggle('selected', index === this.selected);
@@ -378,6 +416,9 @@ function setFocus(panel) {
   panels.forEach((p) => p.el.classList.toggle('focused', p === panel));
   if (panel?.term) panel.term.focus();
   else if (panel?.picker) panel.picker.input.focus();
+  // Looking at a terminal clears its Finished mark, and the card of requests moves to the terminal you use.
+  markSeen(panel);
+  drawDock();
 }
 
 // ---------- Panels ----------
@@ -418,8 +459,8 @@ function addPanel(wantedNumber, { quiet = false, inBackground = false } = {}) {
   panel.el = el('div', 'panel');
   panel.head = el('div', 'panel-head');
   panel.head.append(
-    el('span', 'num'),
-    el('span', 'own-light'),
+    el('span', 'mark'),
+    el('span', 'num numchip'),
     el('span', 'harness'),
     el('span', 'code-badge'),
     el('span', 'title', 'New terminal'),
@@ -459,6 +500,12 @@ function addPanel(wantedNumber, { quiet = false, inBackground = false } = {}) {
   panel.el.addEventListener('mousedown', () => {
     if (focused !== panel) setFocus(panel);
   });
+  // Double-clicking the top bar fills the window with this terminal, as ⌘F does.
+  panel.head.addEventListener('dblclick', (e) => {
+    if (e.target.closest('button') || panel.inBackground) return;
+    setFocus(panel);
+    toggleZoom();
+  });
   // Dropping files adds their paths to this terminal. Dropping a folder on a new terminal starts Claude there.
   panel.el.addEventListener('dragover', (e) => {
     if (!e.dataTransfer.types.includes('Files')) return;
@@ -490,7 +537,15 @@ function addPanel(wantedNumber, { quiet = false, inBackground = false } = {}) {
 
 function closePanel(panel, { confirmed = false } = {}) {
   if (!panel) return;
-  if (!confirmed && panel.running && !confirm('Close this terminal? Anything running in it, including Claude, will stop.')) return;
+  if (!confirmed && panel.running) {
+    askConfirm({
+      title: `Close terminal ${panel.number}?`,
+      text: 'Anything running in it, including Claude, will stop. The conversation is kept, so ⌘K can find and resume it.',
+      ok: 'Close terminal',
+      danger: true,
+    }).then((yes) => yes && panels.includes(panel) && closePanel(panel, { confirmed: true }));
+    return;
+  }
   if (panel.ptyId !== null) {
     api.kill(panel.ptyId);
     byPtyId.delete(panel.ptyId);
@@ -657,18 +712,22 @@ function buildSearchEntries(query) {
   const matchesAll = (text) => words.every((w) => text.toLowerCase().includes(w));
 
   // Open terminals come first. Choosing one takes you to it.
-  const openPanels = panels.filter(
-    (p) => p.cwd && matchesAll(`${p.number} ${p.name || ''} ${p.about || ''} ${p.title || ''} ${p.harnessName || ''} ${p.cwd}`)
-  );
+  // Typing a number puts that terminal first, so "12" and Enter goes to terminal 12.
+  const asNumber = /^\d+$/.test(query.trim()) ? Number(query.trim()) : null;
+  const openPanels = panels
+    .filter((p) => p.cwd && matchesAll(`${p.number} ${p.name || ''} ${p.about || ''} ${p.title || ''} ${p.harnessName || ''} ${p.cwd}`))
+    .sort((a, b) => (b.number === asNumber) - (a.number === asNumber));
   const openIds = new Set(panels.map((p) => p.sessionId).filter(Boolean));
   const entries = [];
   if (openPanels.length) {
     entries.push({ group: 'Open terminals' });
     for (const p of openPanels) {
       entries.push({
-        label: `${p.number} · ${p.about || p.title}`,
+        label: p.about || p.title,
+        num: numLabel(p.number),
+        state: stateOf(p),
         harness: p.harnessName || baseName(p.cwd),
-        when: p.running ? 'open' : 'ended',
+        when: stateWords(p) + (p.inBackground ? ' · in the background' : ''),
         detail: tildePath(p.cwd),
         title: p.cwd,
         run: () => {
@@ -685,8 +744,11 @@ function buildSearchEntries(query) {
       !openIds.has(s.id) &&
       matchesAll(`${displayTitle(s)} ${s.title} ${s.firstPrompt} ${s.lastPrompt} ${s.cwd} ${cvs[s.id]?.cv || ''}`)
   );
+  // Typing also finds the app's own actions, each shown with its shortcut.
+  const actions = words.length ? actionEntries(words) : [];
+  if (actions.length) entries.push({ group: 'Actions' }, ...actions);
   if (matches.length) entries.push({ group: 'Past sessions' });
-  if (!entries.length) return [{ note: 'No terminals or sessions match.' }];
+  if (!entries.length) return [{ note: 'No terminals, sessions or actions match.' }];
   return entries.concat(matches.slice(0, 150).map((s) => ({
     label: displayTitle(s),
     harness: harnessLabelFor(s.cwd),
@@ -698,6 +760,40 @@ function buildSearchEntries(query) {
     title: cvs[s.id]?.cv || `${s.cwd}\nSession ${s.id}`,
     run: () => resumeSession(s),
   })));
+}
+
+// What the app can do, for the ⌘K list. Choosing one closes the list and does it.
+function actionEntries(words) {
+  const actions = [
+    ['New terminal', '⌘N', () => addPanel()],
+    ['Show what needs you', '⌘I', () => openReview()],
+    ['Show or hide the Sessions list', '⌘J', () => toggleSidebar()],
+    ['Move this terminal to the background, or back', '⌘B', () => focused && toggleBackground(focused)],
+    ['Fill the window with this terminal, or show all', '⌘F', toggleZoom],
+    ['Stack view of open harnesses', '⌘S', toggleStack],
+    ['Resume the terminals from last time', '⌘R', restoreWorkspace],
+    ['Add files to this terminal', '⌘U', addFilesToTerminal],
+    ["Copy Claude's last reply", '⌘⇧C', copyLastReply],
+    ['Choose a folder for a new terminal', '⌘O', browseShortcut],
+    ['Close this terminal', '⌘W', () => closePanel(focused)],
+    ['Settings', '⌘,', () => openSettings()],
+    ['Scheduled tasks', '', () => openSettings('tasks')],
+    ['Keyboard shortcuts', '⌘/', toggleShortcuts],
+    ['Check for updates', '', checkUpdateNow],
+  ];
+  for (const job of jobs.values()) {
+    if (jobMembers(job).length || job.scheduled) actions.push([`Wrap up the job "${job.title}"`, '', () => jobAction(job.id, 'wrap')]);
+  }
+  return actions
+    .filter(([label]) => words.every((w) => label.toLowerCase().includes(w)))
+    .map(([label, kbd, run]) => ({
+      label,
+      kbd,
+      run: () => {
+        searchDialog.close();
+        run();
+      },
+    }));
 }
 
 const searchList = new KeyList(searchInput, document.getElementById('search-list'), buildSearchEntries);
@@ -790,6 +886,27 @@ function registerFileLinks(term) {
   });
 }
 
+// Makes "terminal 5" and "@5-cli" in Claude's output clickable, so you can go straight to that terminal.
+function registerTerminalLinks(term) {
+  const pattern = /\b[Tt]erminal (\d{1,2})\b|(?<![\w@])@(\d{1,2})(?:-[\w-]+)?/g;
+  term.registerLinkProvider({
+    provideLinks(y, callback) {
+      const text = term.buffer.active.getLine(y - 1)?.translateToString(true) ?? '';
+      const links = [];
+      for (const match of text.matchAll(pattern)) {
+        const target = panels.find((p) => p.number === Number(match[1] || match[2]) && p.cwd);
+        if (!target) continue;
+        links.push({
+          range: { start: { x: match.index + 1, y }, end: { x: match.index + match[0].length, y } },
+          text: match[0],
+          activate: () => showPanel(target),
+        });
+      }
+      callback(links.length ? links : undefined);
+    },
+  });
+}
+
 async function launch(panel, dir, { resumeId = null, title = null, harnessName = null, name = null, firstMessage = null } = {}) {
   if (panel.launching || panel.ptyId !== null) return;
   if (!(await api.folderExists(dir))) {
@@ -831,6 +948,7 @@ async function launch(panel, dir, { resumeId = null, title = null, harnessName =
   term.open(host);
   keepDragsFlowing(term, host);
   registerFileLinks(term);
+  registerTerminalLinks(term);
   fit.fit();
 
   term.attachCustomKeyEventHandler((e) => {
@@ -934,6 +1052,7 @@ api.onExit((id) => {
   if (!panel) return;
   panel.running = false;
   panel.head.querySelector('.status').textContent = 'ended';
+  drawMark(panel);
   panel.term.write('\r\n\x1b[2m[This session has ended. Press ⌘W to close the panel.]\x1b[0m\r\n');
 });
 
@@ -1044,17 +1163,19 @@ async function runUpdate() {
   // Nothing has been found yet, so look on GitHub first, as the menu item does.
   if (!updateInfo) return checkUpdateNow();
   const notes = updateInfo.notes ? `\n\n${updateInfo.notes.split('\n').slice(0, 14).join('\n')}` : '';
-  const ok = confirm(
-    `Update Claude Panels from v${updateInfo.current} to v${updateInfo.version}?${notes}\n\n` +
+  const ok = await askConfirm({
+    title: `Update Claude Panels from v${updateInfo.current} to v${updateInfo.version}?`,
+    text:
       'The app downloads the new version, rebuilds itself and restarts. This takes a few minutes. ' +
-      'Your terminals come back by themselves afterwards.'
-  );
+      `Your terminals come back by themselves afterwards.${notes}`,
+    ok: 'Update and restart',
+  });
   if (!ok) return;
   updateBtn.disabled = true;
   saveWorkspace();
   const result = await api.runUpdate(currentWorkspace(), updateInfo.tag);
   if (result?.error) {
-    alert(`The update did not finish.\n\n${result.error}`);
+    tell('The update did not finish', result.error);
     showUpdate(updateInfo);
   }
 }
@@ -1066,9 +1187,9 @@ async function checkUpdateNow() {
     showUpdate(info);
     runUpdate();
   } else {
-    alert(
-      `No newer release of Claude Panels was found. You have v${settings.appVersion}.\n\n` +
-        'If you are offline, the app checks again when you next open it and every six hours.'
+    tell(
+      `You have the newest version, v${settings.appVersion}`,
+      'No newer release of Claude Panels was found. If you are offline, the app checks again when you next open it and every six hours.'
     );
   }
 }
@@ -1197,7 +1318,11 @@ function showPeek(panel) {
   if (view === 'stack') showGrid();
   peeked = panel;
   peekBody.append(panel.el);
-  document.getElementById('peek-label').textContent = `Running in the background${panel.openedBy ? `, opened by terminal ${panel.openedBy}` : ''}`;
+  const label = document.getElementById('peek-label');
+  label.replaceChildren(
+    el('span', 'numchip', numLabel(panel.number)),
+    document.createTextNode(` Running in the background${panel.openedBy ? `, opened by terminal ${panel.openedBy}` : ''}. It keeps working when you hide it.`)
+  );
   peekEl.hidden = false;
   requestAnimationFrame(() => peekEl.classList.add('open'));
   setFocus(panel);
@@ -1220,6 +1345,7 @@ function hidePeek(refocus = true) {
 
 function toggleSidebar(open = !sidebarOpen) {
   sidebarOpen = open;
+  sidebarAuto = false;
   drawSidebar();
 }
 
@@ -1231,109 +1357,14 @@ function toggleSidebar(open = !sidebarOpen) {
 // Under each row, small labels show the tools the session has used, lit while it is using one.
 // Clicking a row opens it to show what the session last said and what each tool did.
 const TREE_INDENT = 18;
-const TREE_ROW = { agent: 28 }; // row heights. Other rows are measured, because they can open.
+const TREE_ROW = { agent: 28, group: 30 }; // row heights. Other rows are measured, because they can open.
 const TREE_MARK = { coord: 15, session: 15, agent: 14, job: 17 }; // where the mark sits inside each row
 const TREE_GAP = 2;
-const MAX_CHIPS = 4;
+const MAX_CHIPS = 3;
 const treeRows = new Map(); // key -> { el, elbow, node, y, drawn }
 let sidebarHideTimer = null;
 let expandedKey = null; // the row that is open
 let openToolKey = null; // the tool inside it whose commands are showing
-
-function sessionState(p) {
-  if (!p.running) return ['off', 'Ended'];
-  if (p.needsApproval) return ['asking', 'Needs your approval'];
-  if (p.lightState === 'working') return ['working', 'Working'];
-  if (p.lightState === 'idle') return p.report ? ['idle', 'Reported back'] : ['idle', 'Waiting for you'];
-  return ['', 'Starting'];
-}
-
-// The map's state for a session: 'working', 'asking' (needs you), 'wrong' or 'rest'. A session that
-// someone else gave work to rests when it has finished. A terminal you drive needs you when it stops.
-function mapState(p, drivenByYou) {
-  if (p.activity?.error) return 'wrong';
-  if (p.running && p.needsApproval) return 'asking';
-  if (p.lightState === 'working') return 'working';
-  if (drivenByYou && p.running && p.lightState === 'idle') return 'asking';
-  return 'rest';
-}
-
-// Every row of the tree in order, each with its depth and the key of its parent row.
-function treeNodes() {
-  const nodes = [];
-  const byNumber = (a, b) => a.number - b.number;
-  // A row for a terminal, with its subagents under it. A terminal in two jobs is listed under each,
-  // so its key starts with the job's key.
-  // Its line is lit while a question from whoever it hangs under is open. Under a job's card, a
-  // question from the owner or from another member of the job counts.
-  const addPanel = (p, depth, parent, kind, prefix = '', job = null, asker = null) => {
-    const key = prefix + 'p' + p.number;
-    const from = p.ask?.open ? p.ask.from : null;
-    const lit = from != null && (from === asker || (job && asker === job.owner && job.members.has(from)));
-    nodes.push({ key, kind, depth, parent, panel: p, job, lit });
-    for (const a of p.agents || []) {
-      nodes.push({ key: `${prefix}a${p.number}:${a.id || a.description}`, kind: 'agent', depth: depth + 1, parent: key, agent: a, panel: p });
-    }
-    return key;
-  };
-
-  // Each job with members gets a card, listed in place of its owner's row. A scheduled task's job has a
-  // card from the start, because its terminal is the job's own terminal.
-  const cards = [...jobs.values()].filter((j) => panels.some((p) => p.number === j.owner && p.cwd) && (jobMembers(j).length || j.scheduled));
-  const inJob = new Set(cards.flatMap((j) => jobMembers(j).map((p) => p.number)));
-  const cardsOf = (n) => cards.filter((j) => j.owner === n).sort((a, b) => a.id - b.id);
-
-  // Background sessions that are in no job are listed under the terminal that opened them, if it is listed.
-  const loose = panels.filter((p) => p.cwd && p.inBackground && !inJob.has(p.number));
-  const openers = new Set(loose.map((p) => p.openedBy).filter((n) => n && panels.some((o) => o.number === n && o.cwd && !inJob.has(n))));
-  const roots = panels
-    .filter(
-      (p) =>
-        p.cwd &&
-        !inJob.has(p.number) &&
-        (cardsOf(p.number).length || openers.has(p.number) || (p.inBackground && !openers.has(p.openedBy)) || (p.agents || []).length)
-    )
-    .sort(byNumber);
-
-  for (const p of roots) {
-    const own = cardsOf(p.number);
-    const looseChildren = loose.filter((c) => c.openedBy === p.number && c !== p).sort(byNumber);
-    if (!own.length) {
-      const key = addPanel(p, 0, null, p.inBackground ? 'session' : 'coord');
-      for (const c of looseChildren) addPanel(c, 1, key, 'session', '', null, p.number);
-      continue;
-    }
-    own.forEach((job, i) => {
-      const key = 'j' + job.id;
-      nodes.push({ key, kind: 'job', depth: 0, parent: null, panel: p, job });
-      // The owner's own subagents and loose sessions go under its first job.
-      if (i === 0) {
-        for (const a of p.agents || []) {
-          nodes.push({ key: `a${p.number}:${a.id || a.description}`, kind: 'agent', depth: 1, parent: key, agent: a, panel: p });
-        }
-        for (const c of looseChildren) addPanel(c, 1, key, 'session', '', null, p.number);
-      }
-      // Members in the order they joined, so rows keep their place. A member another member asked for
-      // help hangs under the one that asked.
-      const members = jobMembers(job);
-      const listed = new Set(members.map((m) => m.number));
-      const askerOf = (m) => {
-        const n = job.parents?.get(m.number);
-        return n && n !== m.number && listed.has(n) ? n : null;
-      };
-      const placed = new Set();
-      const addMember = (m, depth, parentKey, asker) => {
-        if (placed.has(m.number)) return;
-        placed.add(m.number);
-        const k = addPanel(m, depth, parentKey, 'session', key + ':', job, asker);
-        for (const c of members) if (askerOf(c) === m.number) addMember(c, depth + 1, k, m.number);
-      };
-      for (const m of members) if (!askerOf(m)) addMember(m, 1, key, job.owner);
-      for (const m of members) addMember(m, 1, key, job.owner); // anything left over, for example two that asked each other
-    });
-  }
-  return nodes;
-}
 
 const numLabel = (n) => (n <= 9 ? `⌘${n}` : String(n));
 
@@ -1379,37 +1410,43 @@ function expandedContent(p, key, fallback) {
 }
 
 function treeRowContent(node) {
+  if (node.kind === 'group') return { parts: [el('span', 'tree-group', node.text)], sig: `g|${node.text}` };
   const p = node.panel;
   const label = p.harnessName || baseName(p.cwd || '');
   const parts = [];
   if (node.kind === 'agent') {
     const mins = Math.max(0, Math.floor((Date.now() - node.agent.since) / 60000));
-    parts.push(el('span', 'tree-mark working small'), el('span', 'tree-title', node.agent.description), el('span', 'tree-time', `${mins}m`));
+    parts.push(el('span', 'mark working small'), el('span', 'tree-title', node.agent.description), el('span', 'tree-time', `${mins}m`));
     return { parts, sig: `a|${node.agent.description}|${mins}` };
   }
   if (node.kind === 'job') return jobRowContent(node, label);
 
-  // A session row: its mark and name, then the tools it has used.
-  const [, words] = sessionState(p);
-  const state = mapState(p, node.kind === 'coord');
+  // A session row: its mark, what it is about and its number, then its harness, its state and its tools.
+  const state = stateOf(p);
+  const words = stateWords(p);
   const expanded = expandedKey === node.key;
+  const name = p.about || p.title || label;
   const head = el('span', 'map-head');
-  const mark = el('span', `tree-mark ${p.isRepo ? 'repo ' : ''}${state}`);
-  head.append(mark, el('span', `map-name${p.isRepo ? ' mono' : ''}${state === 'rest' ? ' rest' : ''}`, label));
-  head.append(el('span', 'tree-time', numLabel(p.number)));
+  head.append(markEl(p), el('span', `map-name${state === 'rest' || state === 'off' ? ' rest' : ''}`, name), el('span', 'numchip', numLabel(p.number)));
   parts.push(head);
+  const sub = el('span', 'map-chips');
+  if (name !== label) {
+    const where = el('span', 'map-where', label);
+    where.style.setProperty('--hue', harnessColour(label));
+    sub.append(where);
+  }
+  if (state !== 'rest' || p.report) sub.append(el('span', `map-state ${state}`, words));
   const { chips, sig: chipSig } = toolChips(p);
-  const chipLine = el('span', 'map-chips');
-  chipLine.append(...chips);
+  sub.append(...chips);
   // A session listed under a job that another job also uses says so.
   const others = node.job ? jobsWith(p.number).filter((j) => j !== node.job).map((j) => `"${j.title}"`) : [];
   if (others.length) {
     const tag = el('span', 'map-chip shared', 'Shared');
     tag.title = `Also in ${others.join(' and ')}. Wrapping up one job leaves it open while another job uses it.`;
-    chipLine.append(tag);
+    sub.append(tag);
   }
-  if (chipLine.childNodes.length) parts.push(chipLine);
-  let sig = `s|${p.number}|${label}|${p.isRepo}|${state}|${chipSig}|${others.join(',')}|${expanded}`;
+  if (sub.childNodes.length) parts.push(sub);
+  let sig = `s|${p.number}|${name}|${label}|${p.isRepo}|${state}|${words}|${chipSig}|${others.join(',')}|${expanded}`;
   if (expanded) {
     const { more, sig: moreSig } = expandedContent(p, node.key, p.title || words);
     parts.push(more);
@@ -1419,25 +1456,32 @@ function treeRowContent(node) {
 }
 
 function drawSidebar() {
-  const bg = panels.filter((p) => p.inBackground && p.cwd);
-  // Show the list when the first background session appears. When the last one closes, let its row
-  // move back up first, then hide the list.
-  // Panels on screen that are running subagents are listed too, so the list also opens when one starts them.
-  const busy = panels.filter((p) => p.cwd && !p.inBackground && (p.agents || []).length);
-  const agentCount = panels.reduce((n, p) => n + (p.cwd ? (p.agents || []).length : 0), 0);
-  if (bg.length > backgroundCount || busy.length > busyCount) sidebarOpen = true;
+  const open = panels.filter((p) => p.cwd);
+  const bg = open.filter((p) => p.inBackground);
+  // The list opens by itself when the first background session appears, or when a terminal on screen
+  // starts running subagents. If it opened by itself, it also closes by itself when none are left, after
+  // the last row has moved back up. A list you opened yourself stays open.
+  const busy = open.filter((p) => !p.inBackground && (p.agents || []).length);
+  const agentCount = open.reduce((n, p) => n + (p.agents || []).length, 0);
+  if ((bg.length > backgroundCount || busy.length > busyCount) && !sidebarOpen) {
+    sidebarOpen = true;
+    sidebarAuto = true;
+  }
   if (bg.length || busy.length) clearTimeout(sidebarHideTimer);
-  else if (backgroundCount || busyCount) sidebarHideTimer = setTimeout(() => toggleSidebar(false), 650);
+  else if ((backgroundCount || busyCount) && sidebarAuto) sidebarHideTimer = setTimeout(() => sidebarAuto && toggleSidebar(false), 650);
   backgroundCount = bg.length;
   busyCount = busy.length;
-  sideBtn.hidden = bg.length + busy.length === 0;
-  document.getElementById('side-count').textContent = String(bg.length + agentCount);
+  sideBtn.hidden = open.length === 0;
+  const count = document.getElementById('side-count');
+  count.textContent = String(bg.length + agentCount);
+  count.hidden = bg.length + agentCount === 0;
   sideBtn.classList.toggle('on', sidebarOpen);
   sidebar.hidden = !sidebarOpen;
-  document.body.classList.toggle('sidebar-open', sidebarOpen); // reminder cards move left of the sidebar
+  document.body.classList.toggle('sidebar-open', sidebarOpen); // cards at the edge of the window move left of the list
   if (sidebar.hidden) return;
 
-  const nodes = treeNodes();
+  const nodes = PanelsTree.buildTree(panels, [...jobs.values()]);
+  document.getElementById('side-empty').hidden = nodes.length > 0;
   const keys = new Set(nodes.map((n) => n.key));
   const byKey = new Map(nodes.map((n) => [n.key, n]));
   const oldY = new Map([...treeRows].map(([k, r]) => [k, r.y]));
@@ -1449,10 +1493,12 @@ function drawSidebar() {
     if (!row || row.leaving) {
       row?.el.remove();
       const elx = el('div', 'tree-row ' + n.kind);
-      elx.tabIndex = 0;
-      elx.setAttribute('role', 'button');
+      if (n.kind !== 'group') {
+        elx.tabIndex = 0;
+        elx.setAttribute('role', 'button');
+        elx.dataset.number = String(n.panel.number);
+      }
       elx.dataset.key = n.key;
-      elx.dataset.number = String(n.panel.number);
       elx.style.opacity = '0';
       row = { el: elx, elbow: n.parent ? el('span', 'tree-elbow') : null, drawn: '' };
       treeRows.set(n.key, row);
@@ -1469,13 +1515,15 @@ function drawSidebar() {
     }
     row.el.className = 'tree-row ' + n.kind + (expandedKey === n.key ? ' expanded' : '');
     row.el.style.paddingLeft = n.depth * TREE_INDENT + 8 + 'px';
-    row.el.classList.toggle('selected', n.panel === peeked && n.kind === 'session');
-    row.el.title =
-      n.kind === 'agent'
-        ? `A subagent of ${n.panel.title || n.panel.name}: ${n.agent.description}`
-        : n.kind === 'job'
-          ? `Terminal ${n.panel.number}. Click to open the job and go to the terminal.`
-          : `${n.panel.title || n.panel.name}: ${words}. Click to see what it is doing${n.panel.inBackground ? ' and look at it' : ' and go to it'}.`;
+    if (n.kind !== 'group') {
+      row.el.classList.toggle('selected', (n.panel === peeked && n.kind === 'session') || (n.panel === focused && n.kind === 'coord'));
+      row.el.title =
+        n.kind === 'agent'
+          ? `A subagent of ${n.panel.title || n.panel.name}: ${n.agent.description}`
+          : n.kind === 'job'
+            ? `Terminal ${n.panel.number} owns this job. Click to open the job and go to the terminal.`
+            : `Terminal ${n.panel.number}, ${n.panel.title || n.panel.name}: ${words}. Click to see what it is doing${n.panel.inBackground ? ' and look at it' : ' and go to it'}.`;
+    }
     // Rows that can open, and job cards with questions, are measured.
     if (TREE_ROW[n.kind]) {
       n.h = TREE_ROW[n.kind];
@@ -1640,9 +1688,10 @@ function jobAge(job) {
   return mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h`;
 }
 
-// A job's card: its mark, name, age and lock, then the owner's tools. Wrap up shows on the card once
-// everything it would close has finished. Opening the card shows what the owner last said, its tools,
-// and the buttons to open or close the job and wrap it up.
+// A job's card: its mark, name, age and lock, then who owns it and how its sessions are doing. Once
+// everything it would close has finished, the card says so and shows Wrap up with what that does.
+// Opening the card shows what the owner last said, its tools, and the buttons to open or close the job
+// to other terminals and to wrap it up.
 function jobRowContent(node, label) {
   const job = node.job;
   const owner = job.owner;
@@ -1651,22 +1700,31 @@ function jobRowContent(node, label) {
   const expanded = expandedKey === node.key;
   const parts = [];
 
-  const state = job.requests.length ? 'asking' : mapState(p, true);
+  const state = job.requests.length ? 'asking' : stateOf(p);
   const top = el('span', 'job-top');
-  const mark = el('span', `tree-mark coord ${state}`);
+  const mark = el('span', `mark coord ${state}`);
   mark.style.setProperty('--hue', harnessColour(label));
+  const closed = job.access === 'closed';
   const access = el('span', 'job-access');
   access.dataset.action = 'access';
   access.dataset.job = String(job.id);
-  access.title =
-    job.access === 'closed'
-      ? 'Closed: other terminals need your permission to use this job. Click to open it.'
-      : 'Open: any terminal can use this job. Click to close it.';
+  access.title = closed
+    ? 'Closed: other terminals need your permission to use the sessions in this job. Click to open it.'
+    : 'Open: any terminal can use the sessions in this job. Click to close it.';
   access.setAttribute('aria-label', access.title);
-  access.innerHTML = job.access === 'closed' ? LOCK_CLOSED : LOCK_OPEN;
+  access.innerHTML = closed ? LOCK_CLOSED : LOCK_OPEN;
   const age = jobAge(job);
   top.append(mark, el('span', 'job-title', job.title), el('span', 'tree-time', age), access);
   parts.push(top);
+
+  // Who owns the job and how its sessions are doing.
+  const n = progress.members.length;
+  const about = el('span', 'job-about');
+  const where = el('span', 'map-where', label);
+  where.style.setProperty('--hue', harnessColour(label));
+  about.append(el('span', 'numchip', numLabel(owner)), where);
+  if (n) about.append(el('span', 'job-count' + (progress.asking ? ' asking' : ''), `${n} session${n === 1 ? '' : 's'} · ${progress.text.toLowerCase()}`));
+  parts.push(about);
 
   const wrapButton = () => {
     const wrap = el('span', 'btn job-btn' + (progress.ready ? ' ready' : ''), job.wrapping ? 'Wrapping up…' : 'Wrap up');
@@ -1677,34 +1735,46 @@ function jobRowContent(node, label) {
     return wrap;
   };
   const { chips, sig: chipSig } = toolChips(p);
-  const showWrap = (progress.ready || job.wrapping) && !expanded;
-  if (chips.length || showWrap) {
-    const meta = el('span', 'job-meta');
+  if (chips.length) {
     const chipLine = el('span', 'map-chips');
     chipLine.append(...chips);
-    meta.append(chipLine);
-    if (showWrap) meta.append(wrapButton());
-    parts.push(meta);
+    parts.push(chipLine);
+  }
+  // When the job has finished, the card says what Wrap up does, so nobody has to guess.
+  const closes = n - progress.shared;
+  if ((progress.ready || job.wrapping) && !expanded) {
+    const done = el('span', 'job-done');
+    const text = el('span', 'job-done-text');
+    text.append(
+      el('b', null, job.wrapping ? 'Wrapping up' : 'Finished'),
+      document.createTextNode(
+        closes > 0
+          ? ` Wrap up closes ${closes === 1 ? 'its session' : `its ${closes} sessions`} and keeps ${closes === 1 ? 'its conversation' : 'their conversations'}.`
+          : ' Wrap up takes this job off the list.'
+      )
+    );
+    done.append(text, wrapButton());
+    parts.push(done);
   }
 
-  let sig = `j|${job.title}|${job.access}|${state}|${age}|${chipSig}|${progress.ready}|${progress.shared}|${job.wrapping}|${label}|${expanded}`;
+  let sig = `j|${job.title}|${job.access}|${state}|${age}|${chipSig}|${progress.ready}|${progress.shared}|${progress.text}|${n}|${job.wrapping}|${label}|${expanded}`;
   if (expanded) {
     const { more, sig: moreSig } = expandedContent(p, node.key, `${numLabel(owner)} ${label}`);
     const actions = el('span', 'map-actions');
-    const toggle = el('span', 'btn job-btn', job.access === 'closed' ? 'Closed' : 'Open');
+    const toggle = el('span', 'btn job-btn', closed ? 'Open it' : 'Close it');
     toggle.dataset.action = 'access';
     toggle.dataset.job = String(job.id);
     toggle.title = access.title;
-    actions.append(el('span', 'map-progress' + (progress.asking ? ' needs' : ''), progress.text), toggle, wrapButton());
+    actions.append(el('span', 'map-progress', closed ? 'Closed to other terminals' : 'Open to other terminals'), toggle, wrapButton());
     more.append(actions);
     parts.push(more);
-    sig += `|${moreSig}|${progress.text}`;
+    sig += `|${moreSig}`;
   }
 
-  // A question for each terminal that wants to use the closed job.
+  // A question for each terminal that wants to use the closed job. The same question shows as a card.
   for (const r of job.requests) {
     const box = el('span', 'job-request');
-    const who = `⌘${r.from.number} ${r.from.harnessName || baseName(r.from.cwd || '')}`;
+    const who = `${numLabel(r.from.number)} ${r.from.harnessName || baseName(r.from.cwd || '')}`;
     box.append(el('span', 'job-request-text', `${who} wants to ${r.tool === 'SendMessage' ? 'message' : 'read'} ${r.target.title || r.target.name}.`));
     const buttons = el('span', 'job-request-buttons');
     for (const [action, text] of [['allow', 'Allow'], ['deny', 'Deny']]) {
@@ -1712,7 +1782,7 @@ function jobRowContent(node, label) {
       b.dataset.action = action;
       b.dataset.job = String(job.id);
       b.dataset.request = r.id;
-      if (action === 'allow' && r.tool === 'SendMessage') b.title = `${r.target.title || r.target.name} also joins the job of ⌘${r.from.number}, so wrapping up either job leaves it open while the other still uses it.`;
+      if (action === 'allow' && r.tool === 'SendMessage') b.title = `${r.target.title || r.target.name} also joins the job of ${numLabel(r.from.number)}, so wrapping up either job leaves it open while the other still uses it.`;
       buttons.append(b);
     }
     box.append(buttons);
@@ -1806,6 +1876,7 @@ function gateDecision({ from, to, tool }) {
   return new Promise((resolve) => {
     const request = {
       id: Math.random().toString(36).slice(2),
+      at: Date.now(),
       from: sender,
       target,
       tool,
@@ -1818,11 +1889,14 @@ function gateDecision({ from, to, tool }) {
       clearTimeout(timer);
       job.requests = job.requests.filter((r) => r !== request);
       if (answer.decision === 'allow' && message && panels.includes(sender) && panels.includes(target)) joinSenderJob(sender, target, { create: true });
+      drawDock();
+      drawReview();
       drawStatusLine();
       resolve(answer);
     };
+    // The request shows as a card where you are working, and on the job's card in the Sessions list.
     job.requests.push(request);
-    toggleSidebar(true);
+    drawDock();
     drawStatusLine();
   });
 }
@@ -1898,7 +1972,13 @@ async function wrapUpJob(job, { byClaude = false } = {}) {
   if (!progress.ready) {
     const words = `sessions that are still working or waiting for the user`;
     if (byClaude) throw new Error(`Not wrapped up, because "${job.title}" has ${words}. Wait until they have finished.`);
-    if (!confirm(`"${job.title}" has ${words}. Wrap it up anyway? Those sessions will stop, but their conversations are kept.`)) return { title: job.title, closed: 0, kept: [] };
+    const yes = await askConfirm({
+      title: `Wrap up "${job.title}" now?`,
+      text: `It has ${words}. Those sessions will stop, but their conversations are kept.`,
+      ok: 'Wrap up anyway',
+      danger: true,
+    });
+    if (!yes) return { title: job.title, closed: 0, kept: [] };
   }
   job.wrapping = true;
   toggleSidebar(true);
@@ -2021,10 +2101,11 @@ async function renderStack() {
   }
 }
 
-function sessionLine(text, when, running, activityText, busy, onClick, tooltip = '') {
+// A past session that is not open has the faded mark of an ended session.
+function sessionLine(text, when, running, activityText, busy, onClick, tooltip = '', state = 'off') {
   const row = el('div', 'sess' + (running ? ' running' : ''));
   row.title = tooltip;
-  row.append(el('span', 'dot'), el('span', 'label', text), el('span', 'when', when));
+  row.append(el('span', `mark small ${state}`), el('span', 'label', text), el('span', 'when', when));
   if (activityText) row.append(el('span', 'activity' + (busy ? ' busy' : ''), activityText));
   row.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -2059,14 +2140,16 @@ function drawStack(activity) {
     for (const p of group.panels.filter((x) => x.running)) {
       const s = inGroup.find((x) => x.id === p.sessionId);
       const act = activity[p.sessionId] || {};
-      let text = 'Waiting for you';
-      if (act.pending) text = `Running ${act.pending}`;
+      // The same words as everywhere else, with what Claude is running when it is working.
+      let text = stateWords(p);
+      if (p.needsApproval) text = 'Needs you';
+      else if (act.pending) text = `Running ${act.pending}`;
       else if (act.working) text = 'Thinking…';
       if (act.agents?.length) text += `  ·  ${act.agents.length} subagent${act.agents.length === 1 ? '' : 's'} working`;
       if (act.background?.length) text += `  ·  in the background: ${act.background.join(', ')}`;
       lines.push(
         sessionLine((s && displayTitle(s)) || p.title || 'New session', s ? timeAgo(s.updated) : 'now', true, text,
-          Boolean(act.pending || act.working || act.background?.length), () => openGroup(group.key, p))
+          Boolean(act.pending || act.working || act.background?.length), () => openGroup(group.key, p), '', stateOf(p))
       );
     }
     const runningIds = new Set(group.panels.map((p) => p.sessionId));
@@ -2114,10 +2197,9 @@ function currentWorkspace() {
 
 function updateRestoreHint() {
   const n = restorable.length;
-  document.getElementById('restore-key').hidden = n === 0;
-  const text = document.getElementById('restore-text');
-  text.hidden = n === 0;
-  text.textContent = `Resume the ${n === 1 ? 'terminal' : `${n} terminals`} you had open last time`;
+  const button = document.getElementById('empty-restore');
+  button.hidden = n === 0;
+  button.firstChild.textContent = `Resume the ${n === 1 ? 'terminal' : `${n} terminals`} from last time `;
 }
 
 async function restoreWorkspace() {
@@ -2242,8 +2324,8 @@ function leaveMentions() {
   setFocus(top.mother);
 }
 
-// Every two seconds, work out which terminals each session has mentioned and whether those are
-// working (green) or waiting (orange), and show them in the panel's top bar.
+// Every two seconds, work out which terminals each session has mentioned and how each session is doing,
+// and show both in the panel's top bar.
 let mentionsRefreshing = false;
 async function refreshMentions() {
   if (mentionsRefreshing || view !== 'grid') return;
@@ -2272,10 +2354,10 @@ async function refreshMentions() {
     const ids = started.filter((p) => p.running).map((p) => p.sessionId);
     const activity = ids.length ? await api.sessionActivity(ids) : {};
     for (const p of panels) {
-      drawMentions(p, mentionMap.get(p) || [], activity);
-      drawOwnLight(p, activity[p.sessionId] || {});
       p.agents = activity[p.sessionId]?.agents || [];
       p.activity = activity[p.sessionId] || p.activity || null;
+      drawOwnLight(p, activity[p.sessionId] || {});
+      drawMentions(p, mentionMap.get(p) || []);
       drawAgents(p, p.agents);
     }
     drawStatusLine();
@@ -2284,60 +2366,132 @@ async function refreshMentions() {
   }
 }
 
-// Each panel's own light: green while Claude is working, orange when it is waiting for you.
+// ---------- How a session is doing ----------
+
+// One set of states, words and marks, used in every place that shows a session: its top bar, the Sessions
+// list, the ⌘K list, the @ list and the line at the bottom of the window.
+// - working: Claude is in the middle of a turn.
+// - asking: Claude has stopped at an approval or a question, so it needs you.
+// - done: Claude finished its turn while you were looking elsewhere. Looking at the terminal clears it.
+// - rest: Claude has finished and you have seen it, or it reported to the terminal that opened it.
+// - off: the session has ended. wrong: Claude stopped because of an error.
+function stateOf(p) {
+  if (!p.cwd) return '';
+  if (!p.running) return 'off';
+  if (p.needsApproval) return 'asking';
+  if (p.activity?.error) return 'wrong';
+  if (p.lightState === 'working') return 'working';
+  return p.unseen ? 'done' : 'rest';
+}
+
+const STATE_WORDS = { working: 'Working', asking: 'Needs you', done: 'Finished', rest: 'Ready', off: 'Ended', wrong: 'Stopped by an error', '': '' };
+
+function stateWords(p) {
+  const state = stateOf(p);
+  if (state === 'rest' && p.report) return 'Reported back';
+  return STATE_WORDS[state];
+}
+
+// The mark for a session. A circle is a folder and a rounded square is a code folder (a Git repository).
+function markEl(p, extra = '') {
+  return el('span', `mark ${stateOf(p)}${p.isRepo ? ' repo' : ''}${extra ? ' ' + extra : ''}`);
+}
+
+function drawMark(panel) {
+  const mark = panel.head.querySelector('.mark');
+  const cls = `mark ${stateOf(panel)}${panel.isRepo ? ' repo' : ''}`;
+  if (mark.className !== cls) mark.className = cls;
+  mark.title = panel.cwd ? stateWords(panel) : '';
+}
+
+// True when you can see this terminal and it is the one you are using.
+function isWatched(panel) {
+  return panel === focused && document.hasFocus() && (visiblePanels().includes(panel) || panel === peeked) && view === 'grid';
+}
+
+function markSeen(panel) {
+  if (!panel?.unseen) return;
+  panel.unseen = false;
+  drawMark(panel);
+  drawStatusLine();
+}
+
+// Works out whether Claude is working, from the saved session. A session that finishes its turn while you
+// are looking elsewhere is marked Finished until you look at it. Sessions that Claude opened report to the
+// terminal that opened them, so they are not marked for you.
 function drawOwnLight(panel, act) {
-  const light = panel.head.querySelector('.own-light');
+  const was = panel.lightState;
   const state = !panel.cwd ? '' : !panel.running ? 'off' : act.pending || act.working ? 'working' : 'idle';
-  light.className = `own-light ${state}`;
   panel.lightState = state;
+  if (was === 'working' && state === 'idle' && !panel.openedBy && !isWatched(panel)) panel.unseen = true;
   // A plain message counts as answered once the session has worked on it and stopped.
   const ask = panel.ask;
   if (ask?.open && ask.kind === 'message') {
     if (state === 'working') ask.sawWorking = true;
     else if (ask.sawWorking || state === 'off') ask.open = false;
   }
-  light.title = { working: 'Claude is working', idle: 'Claude is waiting for you', off: 'This session has ended', '': '' }[state];
+  drawMark(panel);
 }
 
-// The line at the bottom of the window counts the terminals, how many are working, and how many need you.
+// Coming back to the window counts as looking at the terminal you are using.
+window.addEventListener('focus', () => setTimeout(() => focused && isWatched(focused) && markSeen(focused), 400));
+
+// Clicking a count in the line at the bottom steps through the terminals in that state.
+const stepIndex = {};
+function stepThrough(state) {
+  const list = panels.filter((p) => p.cwd && stateOf(p) === state);
+  if (!list.length) return;
+  stepIndex[state] = ((stepIndex[state] ?? -1) + 1) % list.length;
+  if (view === 'stack') showGrid();
+  showPanel(list[stepIndex[state]]);
+}
+
+// The line at the bottom of the window counts the terminals in each state. Each count is a button.
+let statusSig = '';
 function drawStatusLine() {
   drawSidebar();
   // A terminal that ends or closes can no longer report, so anyone waiting for it should hear.
   if (reportWaiters.size) wakeReportWaiters();
   const open = panels.filter((p) => p.cwd);
+  const count = (state) => open.filter((p) => stateOf(p) === state).length;
+  const needs = attentionItems().length;
+  const hidden = open.filter((p) => p.inBackground).length;
+  const sig = [open.length, count('working'), needs, count('done'), hidden].join('|');
+  if (sig === statusSig) return;
+  statusSig = sig;
   statusLine.innerHTML = '';
   if (!open.length) return;
-  const count = (state) => open.filter((p) => p.running && p.lightState === state && !p.needsApproval).length;
-  const asking = open.filter((p) => p.running && p.needsApproval).length + [...jobs.values()].reduce((n, j) => n + j.requests.length, 0);
-  const item = (text, cls) => {
-    const span = el('span', 'status-item' + (cls ? ' ' + cls : ''));
-    if (cls) span.append(el('span', 'status-dot'));
-    span.append(el('span', null, text));
-    statusLine.append(span);
+  const item = (text, state, title, onClick) => {
+    const b = el('button', 'status-item' + (state ? ' ' + state : ''));
+    b.type = 'button';
+    b.title = title;
+    if (state) b.append(el('span', `mark small ${state}`));
+    b.append(el('span', null, text));
+    b.addEventListener('click', onClick);
+    statusLine.append(b);
   };
-  item(open.length === 1 ? '1 terminal' : `${open.length} terminals`);
+  item(open.length === 1 ? '1 terminal' : `${open.length} terminals`, '', 'Find a terminal (⌘K)', openSearch);
   const working = count('working');
-  if (working > 0) item(`${working} working`, 'working');
-  const waiting = count('idle');
-  if (waiting > 0) item(`${waiting} waiting for you`, 'idle');
-  if (asking > 0) item(asking === 1 ? '1 needs your approval' : `${asking} need your approval`, 'asking');
-  const hidden = open.filter((p) => p.inBackground).length;
-  if (hidden > 0) item(`${hidden} in the background`);
+  if (working) item(`${working} working`, 'working', 'Click to step through the terminals that are working', () => stepThrough('working'));
+  if (needs) item(needs === 1 ? '1 needs you' : `${needs} need you`, 'asking', 'See what is waiting for your answer (⌘I)', () => openReview());
+  const done = count('done');
+  if (done) item(`${done} finished`, 'done', 'Finished since you last looked. Click to step through them', () => stepThrough('done'));
+  if (hidden) item(`${hidden} in the background`, '', 'Show or hide the Sessions list (⌘J)', () => toggleSidebar());
   const hint = el('span', 'status-hint');
-  hint.innerHTML = '<kbd>⌘/</kbd> shortcuts';
+  hint.append(el('kbd', null, '⌘K'), document.createTextNode(' find '), el('kbd', null, '⌘I'), document.createTextNode(' needs you '), el('kbd', null, '⌘/'), document.createTextNode(' shortcuts'));
   statusLine.append(hint);
 }
 
-function drawMentions(panel, children, activity) {
+function drawMentions(panel, children) {
   const box = panel.head.querySelector('.mentions');
+  const sig = children.map((c) => `${c.number}:${c.name}:${stateOf(c)}`).join('|');
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
   box.innerHTML = '';
   children.forEach((child, i) => {
-    const act = activity[child.sessionId] || {};
-    const state = !child.running ? 'off' : act.pending || act.working ? 'working' : 'idle';
-    const words = { working: 'working', idle: 'waiting', off: 'ended' }[state];
-    const badge = el('button', `mention ${state}`);
-    badge.append(el('span', 'light'), el('span', null, `↗ ${child.name || child.number}`));
-    badge.title = `${child.name || 'Panel ' + child.number} is ${words}${act.pending ? ': ' + act.pending : ''}. ⌘↓ shows the mentioned sessions.`;
+    const badge = el('button', 'mention');
+    badge.append(markEl(child, 'small'), el('span', null, `↗ ${child.name || child.number}`));
+    badge.title = `${child.name || 'Panel ' + child.number}: ${stateWords(child)}. ⌘↓ shows the mentioned sessions.`;
     badge.addEventListener('mousedown', (e) => e.stopPropagation());
     badge.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2386,6 +2540,7 @@ function setHarnessPill(panel) {
   const hue = harnessColour(label);
   pill.textContent = label;
   pill.title = `Harness: ${label}\n${panel.cwd}`;
+  panel.head.querySelector('.num').title = panel.number <= 9 ? `Terminal ${panel.number}. Press ⌘${panel.number} to go to it from anywhere.` : `Terminal ${panel.number}. Press ⌘K and type ${panel.number} to go to it.`;
   pill.style.setProperty('--hue', hue);
 }
 
@@ -2469,10 +2624,7 @@ function drawMentionList(panel) {
   list.append(el('div', 'mention-list-head', 'Terminals · ↑↓ ↵ to pick · esc'));
   items.slice(0, 8).forEach((p, i) => {
     const row = el('div', 'mention-row' + (i === panel.mentionIndex ? ' selected' : ''));
-    const light = el('span', 'own-light ' + (p.head.querySelector('.own-light').className.split(' ')[1] || ''));
-    const pill = el('span', 'harness', p.harnessName || baseName(p.cwd));
-    pill.style.setProperty('--hue', harnessColour(p.harnessName || baseName(p.cwd)));
-    row.append(el('span', 'num', String(p.number)), light, pill, el('span', 'about', p.about || p.name));
+    row.append(markEl(p, 'small'), el('span', 'numchip', numLabel(p.number)), harnessPill(p.harnessName || baseName(p.cwd)), el('span', 'about', p.about || p.name));
     row.addEventListener('mousedown', (e) => {
       e.preventDefault();
       pickMention(panel, p);
@@ -2546,137 +2698,389 @@ async function maybeSuggestExpert(panel, s) {
 
 // ---------- Approving from the panel you are in ----------
 
-// When another terminal stops to ask for your approval, the request appears as a small card in the
-// terminal you are working in, with the same choices. Clicking a choice answers it in that terminal,
-// exactly as if you had pressed that number there. Nothing is ever approved without your click.
-// Reads an approval or question prompt from the bottom of a terminal's screen. Every Claude Code prompt
-// ends with a line that says "Esc to cancel", for example "Esc to cancel · Tab to amend" on a
-// permission prompt, or "Enter to select · ↑/↓ to navigate · Esc to cancel" when Claude asks you a
-// question. Above that line are the numbered choices, some with a description under them, and above
-// those is the question.
+// Reads the approval or question prompt at the bottom of a terminal's screen, if there is one.
 function readApproval(p) {
   if (!p.term || !p.running) return null;
   const b = p.term.buffer.active;
   const rows = [];
-  for (let y = 0; y < p.term.rows; y++) rows.push(b.getLine(b.viewportY + y)?.translateToString(true) ?? '');
-
-  // The footer has to be among the last few lines with text, so an old prompt further up is ignored.
-  // A new session in a tall terminal can have many empty lines below the prompt.
-  const filled = rows.map((r, i) => (r.trim() ? i : -1)).filter((i) => i >= 0);
-  const footer = filled.slice(-6).reverse().find((i) => /Esc to cancel/i.test(rows[i])) ?? -1;
-  if (footer < 0) return null;
-
-  // A choice can start with the selection mark, or with ↑ or ↓ when the list scrolls in a small terminal.
-  const option = /^\s*(?:[❯↑↓]\s*)?(\d+)\.\s+(.+?)\s*$/;
-  const rule = /^\s*[─╌]{10,}/;
-  const options = [];
-  let i = footer - 1;
-  for (; i >= 0; i--) {
-    const m = rows[i].match(option);
-    if (m) {
-      options.unshift({ n: m[1], label: m[2] });
-      continue;
-    }
-    if (!rows[i].trim() || rule.test(rows[i])) continue;
-    // A line indented under a choice is that choice's description, or the rest of a long choice.
-    if (options.length && /^\s{3,}\S/.test(rows[i])) continue;
-    break;
-  }
-  if (!options.length) return null;
-
-  // The question is the block of lines just above the choices. It can run over several lines and does not
-  // always end with a question mark. In a small terminal its first lines may be cut off.
-  const question = [];
-  for (; i >= 0 && rows[i].trim() && !rule.test(rows[i]); i--) {
-    // Long questions are drawn with a border down the side, which is not part of the text.
-    question.unshift(rows[i].replace(/[│┃]/g, ' ').trim().replace(/\s+/g, ' '));
-  }
-  // The details sit between the line across the panel and the question.
-  const details = [];
-  for (let j = i - 1; j >= 0 && !/^─{10,}/.test(rows[j].trim()); j--) {
-    const t = rows[j].trim();
-    if (t && !/^╌{5,}/.test(t) && !/^Tip:/.test(t)) details.unshift(t);
-  }
-  return {
-    question: question.join(' '),
-    options,
-    details: details.slice(-4),
-    key: question.join(' ') + details.join('|') + options.map((o) => o.label).join('|'),
-  };
+  // The bottom of the terminal, even if you have scrolled up.
+  for (let y = 0; y < p.term.rows; y++) rows.push(b.getLine(b.baseY + y)?.translateToString(true) ?? '');
+  return PanelsPrompt.parsePrompt(rows);
 }
 
-const approvalCards = new Map(); // panel -> { key, card }
+// Everything that is waiting for your answer, oldest first: approvals and questions from terminals, and
+// requests from one terminal to use a session in a closed job. All of it shows in two places. A card sits
+// at the bottom right of the terminal you are using, and ⌘I opens a larger window to read each one in full.
+const attention = { front: null, sig: '', answered: new Map() };
+const dock = el('div', 'dock');
+
+function attentionItems() {
+  const now = Date.now();
+  const items = [];
+  for (const p of panels) {
+    if (!p.prompt || !p.running) continue;
+    const id = `p${p.number}:${p.prompt.key}`;
+    // A choice you have just clicked stays hidden while Claude Code takes it.
+    if (now - (attention.answered.get(id) || 0) < 4000) continue;
+    items.push({ id, kind: 'prompt', panel: p, prompt: p.prompt, call: PanelsPrompt.matchCall(p.prompt, p.activity?.asks), since: p.promptSince || now });
+  }
+  for (const job of jobs.values()) {
+    for (const r of job.requests) items.push({ id: 'r' + r.id, kind: 'access', panel: r.from, job, request: r, since: r.at });
+  }
+  return items.sort((a, b) => a.since - b.since);
+}
 
 function scanApprovals() {
   for (const p of panels) {
-    const asking = readApproval(p);
-    p.needsApproval = Boolean(asking);
-    const onScreen = visiblePanels().includes(p) || p === peeked;
-    const req = p === focused && onScreen ? null : asking;
-    const shown = approvalCards.get(p);
-    if (!req) {
-      if (shown) {
-        shown.card.remove();
-        approvalCards.delete(p);
-      }
-      continue;
-    }
-    if (shown?.key === req.key && shown.card.isConnected && shown.host === focused) continue;
-    shown?.card.remove();
-    const card = buildApprovalCard(p, req);
-    const host = focused && focused !== p ? focused.body : document.body;
-    host.append(card);
-    approvalCards.set(p, { key: req.key, card, host: focused });
+    const prompt = readApproval(p);
+    if (prompt?.key !== p.prompt?.key) p.promptSince = Date.now();
+    p.prompt = prompt;
+    p.needsApproval = Boolean(prompt);
+    drawMark(p);
   }
-  // Stack the cards so several requests do not overlap.
-  let offset = 0;
-  for (const { card } of approvalCards.values()) {
-    card.style.bottom = `${64 + offset}px`;
-    offset += card.offsetHeight + 8;
-  }
+  drawDock();
+  drawReview();
   drawStatusLine();
 }
 
-function buildApprovalCard(p, req) {
-  const card = el('div', 'approval-card');
-  const head = el('div', 'approval-head');
-  const pill = el('span', 'harness', p.harnessName || baseName(p.cwd));
-  pill.style.setProperty('--hue', harnessColour(p.harnessName || baseName(p.cwd)));
-  head.append(el('span', 'num', String(p.number)), pill, el('span', null, req.options.length > 0 && /^Do you want/i.test(req.question) ? 'needs your approval' : 'is asking you'));
-  const go = el('button', 'link-btn', 'Go to it');
-  go.addEventListener('click', () => showPanel(p));
-  head.append(go);
-  card.append(head);
-  for (const d of req.details) card.append(el('div', 'approval-detail', d));
-  // The usual "Do you want to proceed?" adds nothing, so only other questions are shown.
-  if (!/^Do you want to proceed\?$/i.test(req.question)) {
-    const q = el('div', 'approval-question', req.question);
-    q.title = req.question;
-    card.append(q);
-  }
-  const choices = el('div', 'approval-choices');
-  for (const o of req.options) {
-    const short = o.label.split(' · ')[0];
-    const b = el('button', 'btn approval-choice', `${o.n}. ${short.length > 38 ? short.slice(0, 38) + '…' : short}`);
-    if (String(o.n) === '1') b.classList.add('primary');
-    b.title = o.label;
-    // Choices that need you to type, such as "Type something", take you to that terminal.
-    const needsTyping = /^(Type something|Chat about this)/i.test(o.label);
-    b.addEventListener('click', () => {
-      api.write(p.ptyId, o.n); // the same as pressing that number in that terminal
-      card.remove();
-      approvalCards.delete(p);
-      if (needsTyping) showPanel(p);
-      else setFocus(focused);
-    });
-    choices.append(b);
-  }
-  card.append(choices);
-  // A small terminal can scroll some choices out of sight, which leaves gaps in the numbers.
-  const hidden = req.options.some((o, i) => Number(o.n) !== (i ? Number(req.options[i - 1].n) + 1 : 1));
-  if (hidden) card.append(el('div', 'approval-more', 'Some choices are hidden because the terminal is small. Click Go to it to see them all.'));
-  return card;
+// What the terminal is asking for, in a few words.
+function itemWords(item) {
+  if (item.kind === 'access') return `wants to ${item.request.tool === 'SendMessage' ? 'message' : 'read'} a session`;
+  if (!item.prompt.permission) return 'is asking you';
+  const kind = item.call?.kind;
+  return kind === 'command' ? 'wants to run a command' : kind === 'file' ? 'wants to change a file' : 'needs your approval';
 }
+
+function itemHead(item) {
+  const p = item.panel;
+  const head = el('div', 'ask-head');
+  head.append(el('span', 'numchip', numLabel(p.number)), harnessPill(p.harnessName || baseName(p.cwd || '')), el('span', 'ask-words', itemWords(item)));
+  return head;
+}
+
+// Choices that need you to type take you to that terminal.
+const needsTyping = (label) => /^(Type something|Chat about this)|tell Claude what to do/i.test(label);
+
+function answerPrompt(item, o) {
+  const p = item.panel;
+  api.write(p.ptyId, o.n); // the same as pressing that number in that terminal
+  attention.answered.set(item.id, Date.now());
+  if (needsTyping(o.label)) {
+    if (reviewDialog.open) reviewDialog.close();
+    showPanel(p);
+  }
+  afterAnswer();
+}
+
+function answerAccess(item, allow) {
+  const r = item.request;
+  r.resolve(allow ? { decision: 'allow' } : { decision: 'deny', reason: r.denyReason });
+  afterAnswer();
+}
+
+function afterAnswer() {
+  drawDock();
+  drawReview();
+  drawStatusLine();
+  if (!reviewDialog.open) setFocus(focused);
+}
+
+// The buttons for an item. In the card they are short. In the larger window each has its description.
+function choiceButtons(item, full) {
+  const box = el('div', full ? 'review-choices' : 'ask-choices');
+  if (item.kind === 'access') {
+    const allow = el('button', 'btn primary', 'Allow');
+    const deny = el('button', 'btn', 'Deny');
+    const r = item.request;
+    if (r.tool === 'SendMessage') allow.title = `${r.target.title || r.target.name} also joins the job of ${numLabel(r.from.number)}, so wrapping up either job leaves it open while the other still uses it.`;
+    allow.addEventListener('click', () => answerAccess(item, true));
+    deny.addEventListener('click', () => answerAccess(item, false));
+    box.append(allow, deny);
+    return box;
+  }
+  // A question that lets you pick several choices has to be answered in the terminal.
+  if (item.call?.multiSelect) {
+    const go = el('button', 'btn primary', 'Answer in the terminal');
+    go.addEventListener('click', () => goToItem(item));
+    box.append(el('div', 'ask-note', 'This question lets you pick more than one choice.'), go);
+    return box;
+  }
+  const described = item.call?.kind === 'question' ? item.call.options : [];
+  item.prompt.options.forEach((o, i) => {
+    const short = o.label.split(' · ')[0];
+    const b = el('button', 'btn' + (String(o.n) === '1' ? ' primary' : ''));
+    b.title = o.label;
+    if (full) {
+      b.classList.add('review-choice');
+      const text = el('span', 'review-choice-text');
+      text.append(el('span', 'review-choice-label', o.label));
+      const description = described[i]?.description || o.description;
+      if (description) text.append(el('span', 'review-choice-detail', description));
+      b.append(el('kbd', null, o.n), text);
+    } else {
+      b.classList.add('ask-choice');
+      b.textContent = `${o.n}. ${short.length > 38 ? short.slice(0, 38) + '…' : short}`;
+    }
+    b.addEventListener('click', () => answerPrompt(item, o));
+    box.append(b);
+  });
+  return box;
+}
+
+function goToItem(item) {
+  if (reviewDialog.open) reviewDialog.close();
+  showPanel(item.kind === 'access' ? item.request.target : item.panel);
+}
+
+// The short version of what is being asked, for the card.
+function itemSummary(item) {
+  const box = el('div', 'ask-body');
+  if (item.kind === 'access') {
+    const r = item.request;
+    box.append(el('div', 'ask-title', `${r.target.title || r.target.name}`), el('div', 'ask-text', `It is part of "${item.job.title}", a job that is closed to other terminals.`));
+    return box;
+  }
+  const { prompt, call } = item;
+  if (call?.kind === 'question') {
+    const { title, body } = PanelsPrompt.splitQuestion(call.question);
+    if (call.header) box.append(el('div', 'ask-label', call.header));
+    box.append(el('div', 'ask-title', title || prompt.question));
+    // The card shows the start of the draft as plain text. The larger window shows all of it.
+    if (body) box.append(el('div', 'ask-text', body.replace(/\*\*|`/g, '').replace(/\s+/g, ' ')));
+  } else if (call?.kind === 'command') {
+    if (call.description) box.append(el('div', 'ask-title', call.description));
+    box.append(el('div', 'ask-code', call.command));
+  } else if (call?.kind === 'file') {
+    box.append(el('div', 'ask-title', `${call.action} ${baseName(call.file)}`), el('div', 'ask-text', tildePath(call.file)));
+  } else {
+    prompt.details.forEach((d, i) => box.append(el('div', i ? 'ask-code' : 'ask-label', d)));
+    // The usual "Do you want to proceed?" adds nothing, so only other questions are shown.
+    if (!/^Do you want to proceed\?$/i.test(prompt.question)) box.append(el('div', 'ask-title', prompt.question));
+  }
+  return box;
+}
+
+const ICON_EXPAND =
+  '<svg viewBox="0 0 16 16"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+// The card at the bottom right of the terminal you are using. It shows one request in full, and one line
+// for each of the others. A prompt in the terminal you are using is not repeated as a card.
+function drawDock() {
+  const seen = (p) => visiblePanels().includes(p) || p === peeked;
+  const useBody = view !== 'grid' || !focused || !seen(focused);
+  const items = reviewDialog.open ? [] : attentionItems().filter((i) => !(i.kind === 'prompt' && i.panel === focused && !useBody));
+  if (!items.length) {
+    dock.remove();
+    attention.sig = '';
+    return;
+  }
+  const front = items.find((i) => i.id === attention.front) || items[0];
+  const rest = items.filter((i) => i !== front);
+  const sig = [useBody ? 'window' : focused.number, front.id, front.call?.kind || '', ...rest.map((i) => i.id)].join('|');
+  const host = useBody ? document.body : focused.body;
+  if (sig === attention.sig && dock.parentNode === host) return;
+  attention.sig = sig;
+
+  const card = el('div', 'ask-card' + (front.kind === 'access' ? ' access' : ''));
+  const head = itemHead(front);
+  const expand = el('button', 'head-btn');
+  expand.innerHTML = ICON_EXPAND;
+  expand.title = 'Read it in a larger window (⌘I)';
+  expand.addEventListener('click', () => openReview(front.id));
+  const go = el('button', 'link-btn', 'Go to it');
+  go.addEventListener('click', () => goToItem(front));
+  head.append(expand, go);
+  card.append(head, itemSummary(front), choiceButtons(front, false));
+  if (front.kind === 'prompt' && front.prompt.hidden) {
+    card.append(el('div', 'ask-note', 'Some choices are hidden because the terminal is small. Click Go to it to see them all.'));
+  }
+
+  const queue = el('div', 'ask-queue');
+  for (const item of rest.slice(0, 4)) {
+    const row = el('button', 'ask-row');
+    row.type = 'button';
+    const p = item.panel;
+    const what = item.kind === 'access' ? itemWords(item) : item.call?.header || PanelsPrompt.splitQuestion(item.call?.question || item.prompt.question).title || item.prompt.details[0] || itemWords(item);
+    row.append(el('span', 'numchip', numLabel(p.number)), harnessPill(p.harnessName || baseName(p.cwd || '')), el('span', 'ask-row-text', what));
+    row.title = 'Show this one';
+    row.addEventListener('click', () => {
+      attention.front = item.id;
+      drawDock();
+    });
+    queue.append(row);
+  }
+  if (rest.length > 4) {
+    const more = el('button', 'ask-row more', `and ${rest.length - 4} more. See them all`);
+    more.type = 'button';
+    more.addEventListener('click', () => openReview());
+    queue.append(more);
+  }
+  dock.replaceChildren(card, ...(rest.length ? [queue] : []));
+  dock.classList.toggle('in-window', useBody);
+  if (dock.parentNode !== host) host.append(dock);
+}
+
+// ---------- The larger window for reading what needs you (⌘I) ----------
+
+const reviewDialog = document.getElementById('review-dialog');
+const review = { id: null, index: 0, sig: '' };
+
+// Text with paragraphs, **bold** and `code`, built without setting any HTML.
+function richText(text) {
+  const box = el('div', 'prose');
+  for (const block of String(text).split(/\n{2,}/)) {
+    if (!block.trim()) continue;
+    const quoted = block.split('\n').every((l) => l.startsWith('>'));
+    const para = el(quoted ? 'blockquote' : 'p');
+    const source = quoted ? block.replace(/^>\s?/gm, '') : block;
+    for (const part of source.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/)) {
+      if (/^\*\*.+\*\*$/.test(part)) para.append(el('strong', null, part.slice(2, -2)));
+      else if (/^`.+`$/.test(part)) para.append(el('code', null, part.slice(1, -1)));
+      else if (part) para.append(document.createTextNode(part));
+    }
+    box.append(para);
+  }
+  return box;
+}
+
+// The whole of what is being asked, with a layout for each kind: a question or draft to read, a command,
+// a change to a file, another tool, or a request to use a session.
+function reviewBody(item) {
+  const box = el('div', 'review-body');
+  if (item.kind === 'access') {
+    const r = item.request;
+    const who = `${numLabel(r.from.number)} ${r.from.harnessName || baseName(r.from.cwd || '')}`;
+    box.append(
+      el('h3', 'review-title', `${who} wants to ${r.tool === 'SendMessage' ? 'message' : 'read'} ${r.target.title || r.target.name}`),
+      richText(
+        `${r.target.title || r.target.name} is part of "${item.job.title}", a job that is closed to other terminals, so the app asks you first.\n\n` +
+          (r.tool === 'SendMessage' ? 'If you allow it, the session also joins the job of the terminal that asked.' : 'Reading does not interrupt or change the session.')
+      )
+    );
+    return box;
+  }
+  const { prompt, call } = item;
+  if (call?.kind === 'question') {
+    const { title, body } = PanelsPrompt.splitQuestion(call.question);
+    if (call.header) box.append(el('div', 'review-label', call.header));
+    box.append(el('h3', 'review-title', title || prompt.question));
+    if (body) box.append(richText(body));
+    for (const o of call.options) {
+      if (!o.preview) continue;
+      box.append(el('div', 'review-label', o.label), el('pre', 'review-code', String(o.preview)));
+    }
+  } else if (call?.kind === 'command') {
+    box.append(el('div', 'review-label', 'Command'), el('h3', 'review-title', call.description || 'Run this command'), el('pre', 'review-code', call.command));
+  } else if (call?.kind === 'file') {
+    box.append(el('div', 'review-label', 'File'), el('h3', 'review-title', `${call.action} ${baseName(call.file)}`), el('div', 'review-path', tildePath(call.file)));
+    for (const e of call.edits) {
+      const diff = el('pre', 'review-code diff');
+      for (const line of e.before ? e.before.split('\n') : []) diff.append(el('span', 'del', '− ' + line + '\n'));
+      for (const line of e.after ? e.after.split('\n') : []) diff.append(el('span', 'add', '+ ' + line + '\n'));
+      box.append(diff);
+    }
+  } else if (call?.kind === 'tool') {
+    box.append(el('div', 'review-label', 'Tool'), el('h3', 'review-title', call.tool));
+    for (const [k, v] of call.fields) box.append(el('div', 'review-label', k), el('pre', 'review-code', v));
+  } else {
+    // Only what the terminal shows is known.
+    if (prompt.details[0]) box.append(el('div', 'review-label', prompt.details[0]));
+    box.append(el('h3', 'review-title', prompt.question));
+    if (prompt.details.length > 1) box.append(el('pre', 'review-code', prompt.details.slice(1).join('\n')));
+  }
+  if (prompt.hidden) box.append(el('div', 'ask-note', 'Some choices are hidden because the terminal is small. Go to the terminal to see them all.'));
+  return box;
+}
+
+function drawReview() {
+  if (!reviewDialog.open) return;
+  const items = attentionItems();
+  if (!items.length) {
+    reviewDialog.close();
+    return;
+  }
+  let index = items.findIndex((i) => i.id === review.id);
+  if (index < 0) index = Math.min(review.index, items.length - 1);
+  const item = items[index];
+  review.id = item.id;
+  review.index = index;
+  const sig = [item.id, item.call?.kind || '', index, items.length].join('|');
+  if (sig === review.sig) return;
+  review.sig = sig;
+
+  const head = itemHead(item);
+  head.classList.add('review-head');
+  const p = item.panel;
+  if (p.about) head.append(el('span', 'review-about', p.about));
+  const go = el('button', 'link-btn', 'Go to terminal');
+  go.addEventListener('click', () => goToItem(item));
+  head.append(go);
+
+  const foot = el('div', 'review-foot');
+  const step = (by, label, key) => {
+    const b = el('button', 'btn', label);
+    b.disabled = items.length < 2;
+    b.title = `${by < 0 ? 'Previous' : 'Next'} (${key})`;
+    b.addEventListener('click', () => stepReview(by));
+    return b;
+  };
+  foot.append(
+    el('span', 'review-count', items.length === 1 ? 'The only one waiting' : `${index + 1} of ${items.length} waiting`),
+    step(-1, '←', '←'),
+    step(1, '→', '→'),
+    el('span', 'hints', 'Press a number to answer, esc to close')
+  );
+  reviewDialog.replaceChildren(head, reviewBody(item), choiceButtons(item, true), foot);
+  reviewDialog.querySelector('.review-body').scrollTop = 0;
+}
+
+function stepReview(by) {
+  const items = attentionItems();
+  if (items.length < 2) return;
+  review.index = (review.index + by + items.length) % items.length;
+  review.id = items[review.index].id;
+  drawReview();
+}
+
+// ⌘I, the count at the bottom of the window, and the button on a card all open it.
+function openReview(id) {
+  if (reviewDialog.open && typeof id !== 'string') return reviewDialog.close();
+  const items = attentionItems();
+  if (!items.length) {
+    showNotice('Nothing needs you', 'When a terminal stops to ask for your approval or asks you a question, it shows here.', 2500);
+    return;
+  }
+  review.id = typeof id === 'string' ? id : items[0].id;
+  review.index = 0;
+  review.sig = '';
+  if (!reviewDialog.open) reviewDialog.showModal();
+  drawReview();
+  drawDock();
+  reviewDialog.focus();
+}
+
+reviewDialog.addEventListener('close', () => {
+  review.sig = '';
+  drawDock();
+  setFocus(focused);
+});
+reviewDialog.addEventListener('click', (e) => {
+  if (e.target === reviewDialog) reviewDialog.close();
+});
+reviewDialog.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    e.preventDefault();
+    stepReview(e.key === 'ArrowLeft' ? -1 : 1);
+  } else if (/^[1-9]$/.test(e.key)) {
+    const item = attentionItems().find((i) => i.id === review.id);
+    const option = item?.kind === 'prompt' && !item.call?.multiSelect && item.prompt.options.find((o) => o.n === e.key);
+    if (option) {
+      e.preventDefault();
+      answerPrompt(item, option);
+    }
+  }
+});
 
 setInterval(scanApprovals, 1000);
 
@@ -2870,6 +3274,8 @@ function openSettings(page) {
   showPromptFor(settings.fileMode);
   document.getElementById('claude-command').value = settings.claudeCommand;
   document.getElementById('font-size').value = settings.fontSize;
+  document.getElementById('max-terminals').value = settings.maxTerminals || 12;
+  document.getElementById('max-opens').value = settings.maxOpens || 4;
   document.getElementById('auto-titles').checked = settings.autoTitles !== false;
   document.getElementById('auto-cvs').checked = settings.autoCVs !== false;
   document.getElementById('classic-display').checked = Boolean(settings.classicDisplay);
@@ -2891,6 +3297,8 @@ function openSettings(page) {
   showFontPreview();
   renderHarnessList();
   settingsDialog.showModal();
+  // Start on the selected page's button, not the first one in the list.
+  settingsNav.querySelector('button.on')?.focus();
 }
 
 function showFontPreview() {
@@ -2927,6 +3335,8 @@ settingsDialog.addEventListener('close', async () => {
     prompts: draftPrompts,
     claudeCommand: document.getElementById('claude-command').value.trim() || 'claude',
     fontSize,
+    maxTerminals: Math.min(40, Math.max(2, Math.round(Number(document.getElementById('max-terminals').value)) || 12)),
+    maxOpens: Math.min(20, Math.max(1, Math.round(Number(document.getElementById('max-opens').value)) || 4)),
     autoTitles: document.getElementById('auto-titles').checked,
     autoCVs: document.getElementById('auto-cvs').checked,
     classicDisplay: document.getElementById('classic-display').checked,
@@ -2957,8 +3367,20 @@ function browseShortcut() {
   browse(isUnstarted(focused) ? focused : addPanel());
 }
 
+// ⌃Tab and ⌃⇧Tab go to the next or previous terminal by number, including ones in the background.
+function stepTerminal(by) {
+  const list = panels.filter((p) => p.cwd || !p.inBackground);
+  if (list.length < 2) return;
+  if (view === 'stack') showGrid();
+  const at = list.indexOf(peeked || focused);
+  showPanel(list[(at + by + list.length) % list.length]);
+}
+
 // Wrapped so the click or menu event is never mistaken for a panel number.
 document.getElementById('new-btn').addEventListener('click', () => addPanel());
+document.getElementById('empty-new').addEventListener('click', () => addPanel());
+document.getElementById('empty-restore').addEventListener('click', restoreWorkspace);
+document.getElementById('empty-find').addEventListener('click', openSearch);
 document.getElementById('search-btn').addEventListener('click', openSearch);
 document.getElementById('settings-btn').addEventListener('click', openSettings);
 layoutBtn.addEventListener('click', toggleOddLayout);
@@ -2998,6 +3420,7 @@ sideList.addEventListener('click', (e) => {
   if (e.target.closest('.map-more')) return;
   // Clicking a row opens it, and clicking it again closes it.
   const clicked = e.target.closest('.tree-row');
+  if (clicked?.classList.contains('group')) return;
   if (clicked && !clicked.classList.contains('agent')) {
     expandedKey = expandedKey === clicked.dataset.key ? null : clicked.dataset.key;
     openToolKey = null;
@@ -3016,6 +3439,9 @@ navChip.addEventListener('click', () => (navStack.length ? leaveMentions() : lea
 
 api.onMenu('new', () => addPanel());
 api.onMenu('search', openSearch);
+api.onMenu('needs-you', () => openReview());
+api.onMenu('next-terminal', () => stepTerminal(1));
+api.onMenu('previous-terminal', () => stepTerminal(-1));
 api.onMenu('browse', browseShortcut);
 api.onMenu('upload', addFilesToTerminal);
 api.onMenu('shortcuts', toggleShortcuts);
@@ -3254,30 +3680,30 @@ async function waitForReports({ from, terminals, waitMs }) {
 }
 
 // A short notice at the top right that goes away by itself.
-function showNotice(title, text) {
+function showNotice(title, text, ms = 10000) {
   const box = el('div', 'opened-notice');
-  const head = el('div', 'approval-head');
+  const head = el('div', 'note-head');
   head.append(el('span', null, title));
   const close = el('button', 'link-btn', '×');
   close.title = 'Dismiss';
   close.style.marginLeft = 'auto';
   close.addEventListener('click', () => box.remove());
   head.append(close);
-  box.append(head, el('div', 'approval-question', text));
+  box.append(head, el('div', 'note-text', text));
   document.body.append(box);
-  setTimeout(() => box.remove(), 10000);
+  setTimeout(() => box.remove(), ms);
 }
 
 function showOpenedNotice(from, panel, task) {
   const box = el('div', 'opened-notice');
-  const head = el('div', 'approval-head');
+  const head = el('div', 'note-head');
   const pill = (p) => {
     const label = p.harnessName || baseName(p.cwd);
     const x = el('span', 'harness', label);
     x.style.setProperty('--hue', harnessColour(label));
     return x;
   };
-  head.append(el('span', 'num', String(from.number)), pill(from), el('span', null, 'opened'), el('span', 'num', String(panel.number)), pill(panel));
+  head.append(el('span', 'numchip', numLabel(from.number)), pill(from), el('span', null, 'opened'), el('span', 'numchip', numLabel(panel.number)), pill(panel));
   const go = el('button', 'link-btn', 'Go to it');
   go.addEventListener('click', () => {
     box.remove();
@@ -3287,7 +3713,7 @@ function showOpenedNotice(from, panel, task) {
   close.title = 'Dismiss';
   close.addEventListener('click', () => box.remove());
   head.append(go, close);
-  const text = el('div', 'approval-question', task);
+  const text = el('div', 'note-text', task);
   text.title = task;
   box.append(head, text);
   document.body.append(box);
@@ -3323,7 +3749,7 @@ function harnessPill(label) {
 const taskPlace = (t) => t.harness || baseName(t.folder);
 
 function cardHead(label, { onClose = null, pill = null } = {}) {
-  const head = el('div', 'approval-head');
+  const head = el('div', 'note-head');
   head.append(el('span', null, label));
   if (pill) head.append(harnessPill(pill));
   if (onClose) {
@@ -3579,7 +4005,8 @@ function taskRow(t) {
   const del = el('button', 'link-btn danger', 'Delete');
   del.type = 'button';
   del.addEventListener('click', async () => {
-    if (!confirm(`Delete "${t.title}"? It will never remind you again. This cannot be undone.`)) return;
+    const yes = await askConfirm({ title: `Delete "${t.title}"?`, text: 'It will never remind you again. This cannot be undone.', ok: 'Delete task', danger: true });
+    if (!yes) return;
     await api.removeTask(t.id);
     drawTaskList();
   });

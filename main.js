@@ -61,6 +61,8 @@ const DEFAULT_SETTINGS = {
   defaultModel: '', // '' leaves it to Claude Code, otherwise a model such as 'sonnet'
   defaultAdvisor: '', // '' leaves it to Claude Code, 'off', or a model such as 'opus'
   codeModeSessions: {}, // sessionId -> when it started, for sessions started with Code Mode, which must resume with it
+  maxTerminals: 12, // Claude opens no more terminals once this many are open
+  maxOpens: 4, // the most terminals Claude may open in any ten minutes
 };
 
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
@@ -155,7 +157,10 @@ function panelsPrompt(number, name) {
     'whenever you need the user to approve something, confirm a step or choose between options before you carry ' +
     'on, ask with the AskUserQuestion tool instead of ending your reply with a question. This includes every ' +
     'confirmation that this folder\'s instructions require. Put the recommended choice first, and keep each ' +
-    "choice's label short. Questions that only need a free-text answer can still go in your reply.";
+    "choice's label short. Questions that only need a free-text answer can still go in your reply. " +
+    'When you ask the user to approve or send a draft, such as an email, a message or a post, put the whole ' +
+    'draft in the question, after a first line that says what you need. The app shows the question in a ' +
+    'larger window, so the user can read the draft and answer without opening your terminal.';
   if (settings.autoCVs !== false) {
     text +=
       '\n\nThe app keeps a short CV for past and present sessions. When you start a substantial new task, call the ' +
@@ -347,9 +352,11 @@ ipcMain.handle('pty:start', (_e, opts) => startTerminal(opts));
 // Claude in one terminal can open a new terminal for a task through the panels tool server. The tool
 // server reaches the app through a small web server that only listens on this Mac and needs a secret
 // that only the app's own terminals are given. Limits stop terminals from opening terminals without end.
-const MAX_PANELS = 12; // no new terminals once this many are open
-const MAX_OPENS = 4; // at most this many opened by Claude ...
-const OPEN_WINDOW_MS = 10 * 60 * 1000; // ... in any ten minutes
+// The user sets both limits in Settings, on the Sessions page.
+const OPEN_WINDOW_MS = 10 * 60 * 1000;
+const limit = (value, fallback, min, max) => Math.min(max, Math.max(min, Math.round(Number(value)) || fallback));
+const maxTerminals = () => limit(settings.maxTerminals, 12, 2, 40); // no new terminals once this many are open
+const maxOpens = () => limit(settings.maxOpens, 4, 1, 20); // at most this many opened by Claude in any ten minutes
 let control = null; // { url, token } once the server is listening
 const openTimes = [];
 const openWaiting = new Map(); // request id -> resolve function
@@ -398,10 +405,13 @@ async function openForClaude({ from, task, harness, folder, background, wait, jo
         'Ask the user, or tell the terminal that opened you, instead.'
     );
   }
-  if (open.length >= MAX_PANELS) throw new Error(`${open.length} terminals are already open, which is the most allowed.`);
+  const raise = 'The user can raise this limit in Claude Panels, in Settings, on the Sessions page.';
+  if (open.length >= maxTerminals()) {
+    throw new Error(`${open.length} terminals are already open, which is the most allowed. Wrap up a finished job or ask the user. ${raise}`);
+  }
   while (openTimes.length && Date.now() - openTimes[0] > OPEN_WINDOW_MS) openTimes.shift();
-  if (openTimes.length >= MAX_OPENS) {
-    throw new Error(`${MAX_OPENS} terminals were opened in the last ten minutes, which is the most allowed. Ask the user first.`);
+  if (openTimes.length >= maxOpens()) {
+    throw new Error(`${maxOpens()} terminals were opened in the last ten minutes, which is the most allowed. Ask the user first. ${raise}`);
   }
 
   const { folder: dir, harness: harnessName } = findPlace(harness, folder);
@@ -668,6 +678,17 @@ ipcMain.handle('sessions:list', () => listSessions());
 // - working: Claude is in the middle of a turn (a turn ends with a "turn_duration" entry)
 // - pending: a tool call that has no result yet, so it is running now
 // - background: commands Claude started in the background that have not reported back yet
+// A tool call's input, with long text cut short, so sending it to the window stays quick.
+function clipInput(value, depth = 0) {
+  if (typeof value === 'string') return value.length > 12000 ? value.slice(0, 12000) + '\n[…]' : value;
+  if (Array.isArray(value)) return depth > 4 ? [] : value.slice(0, 20).map((v) => clipInput(v, depth + 1));
+  if (value && typeof value === 'object') {
+    if (depth > 4) return {};
+    return Object.fromEntries(Object.entries(value).slice(0, 30).map(([k, v]) => [k, clipInput(v, depth + 1)]));
+  }
+  return value;
+}
+
 function readActivity(file) {
   const size = fs.statSync(file).size;
   const fd = fs.openSync(file, 'r');
@@ -702,6 +723,8 @@ function readActivity(file) {
       for (const c of content) {
         if (c.type !== 'tool_use') continue;
         const call = {
+          name: c.name,
+          input: clipInput(c.input),
           text: describeTool(c),
           background: Boolean(c.input?.run_in_background),
           agent: c.name === 'Agent' || c.name === 'Task',
@@ -739,6 +762,9 @@ function readActivity(file) {
     .map(([id, c]) => ({ id, description: c.description, since: c.since }));
   return {
     working,
+    // The tool calls Claude is waiting on, with what they were given, so an approval card can show the whole
+    // command, file change or question.
+    asks: [...pending.values()].filter((c) => !c.agent).slice(-4).map((c) => ({ name: c.name, input: c.input })),
     pending: [...pending.values()].filter((c) => !c.agent).map((c) => c.text).pop() || null,
     background: [...background.values()].filter((c) => !c.agent).map((c) => c.text),
     agents,
@@ -1186,15 +1212,19 @@ function buildMenu() {
       label: 'Terminal',
       submenu: [
         { label: 'New Terminal', accelerator: 'CmdOrCtrl+N', click: () => send('menu:new') },
-        { label: 'Find a Past Session', accelerator: 'CmdOrCtrl+K', click: () => send('menu:search') },
+        { label: 'Find a Terminal, Session or Action', accelerator: 'CmdOrCtrl+K', click: () => send('menu:search') },
+        { label: 'Show What Needs You', accelerator: 'CmdOrCtrl+I', click: () => send('menu:needs-you') },
         { label: 'Choose a Folder', accelerator: 'CmdOrCtrl+O', click: () => send('menu:browse') },
         { label: 'Add Files to Terminal', accelerator: 'CmdOrCtrl+U', click: () => send('menu:upload') },
         { label: 'Close Terminal', accelerator: 'CmdOrCtrl+W', click: () => send('menu:close') },
         { type: 'separator' },
+        { label: 'Next Terminal', accelerator: 'Ctrl+Tab', click: () => send('menu:next-terminal') },
+        { label: 'Previous Terminal', accelerator: 'Ctrl+Shift+Tab', click: () => send('menu:previous-terminal') },
+        { type: 'separator' },
         { label: 'Stack View', accelerator: 'CmdOrCtrl+S', click: () => send('menu:stack') },
         { label: 'Resume Terminals From Last Time', accelerator: 'CmdOrCtrl+R', click: () => send('menu:restore') },
         { label: 'Fill Window With Panel', accelerator: 'CmdOrCtrl+F', click: () => send('menu:zoom') },
-        { label: 'Show Background Sessions', accelerator: 'CmdOrCtrl+J', click: () => send('menu:sidebar') },
+        { label: 'Show or Hide the Sessions List', accelerator: 'CmdOrCtrl+J', click: () => send('menu:sidebar') },
         { label: 'Move Panel to the Background or Back', accelerator: 'CmdOrCtrl+B', click: () => send('menu:to-background') },
         { label: 'Move Odd Panel to Bottom or Side', accelerator: 'CmdOrCtrl+L', click: () => send('menu:layout') },
         { label: 'Scheduled Tasks', click: () => send('menu:tasks') },

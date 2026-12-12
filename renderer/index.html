@@ -27,16 +27,16 @@
       </button>
       <button id="nav-chip" class="chip" title="Back to the panel you came from (⌘↑)" hidden></button>
     </div>
-    <button id="search-btn" class="searchbar" title="Find an open terminal or a past session (⌘K)">
+    <button id="search-btn" class="searchbar" title="Find a terminal, a past session or an action (⌘K)">
       <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.2 10.2 13.5 13.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-      <span>Search terminals and past sessions</span>
+      <span>Find a terminal, session or action</span>
       <kbd>⌘K</kbd>
     </button>
     <div class="toolbar-buttons">
       <button id="update-btn" class="btn update" hidden>Update available</button>
-      <button id="side-btn" class="side-btn" title="Show or hide background sessions and running subagents (⌘J)" hidden>
+      <button id="side-btn" class="side-btn" title="Show or hide the Sessions list: every terminal, the jobs they belong to and their subagents (⌘J)" hidden>
         <svg viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.6" fill="currentColor"/><circle cx="11" cy="8" r="1.6" fill="currentColor"/><circle cx="11" cy="12.5" r="1.6" fill="currentColor"/><path d="M4 5v5.5a2 2 0 0 0 2 2h3.4M4 6a2 2 0 0 0 2 2h3.4" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
-        Background <span id="side-count" class="side-count">0</span>
+        Sessions <span id="side-count" class="side-count" title="Sessions in the background and running subagents" hidden>0</span>
       </button>
       <button id="settings-btn" class="ibtn" title="Settings (⌘,)" aria-label="Settings">
         <svg viewBox="0 0 16 16"><path d="M6.9 1.8h2.2l.4 1.8 1.1.6 1.7-.6 1.1 1.9-1.3 1.2v1.4l1.3 1.2-1.1 1.9-1.7-.6-1.1.6-.4 1.8H6.9l-.4-1.8-1.1-.6-1.7.6-1.1-1.9 1.3-1.2V6.7L2.6 5.5l1.1-1.9 1.7.6 1.1-.6z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
@@ -60,7 +60,7 @@
       <section id="peek" class="peek" hidden>
         <div class="peek-bar">
           <span id="peek-label" class="peek-label"></span>
-          <button id="peek-open" class="btn">Open as panel</button>
+          <button id="peek-open" class="btn">Open as a panel <kbd>⌘B</kbd></button>
           <button id="peek-hide" class="ibtn" title="Hide (⌘J shows the list)" aria-label="Hide">
             <svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
@@ -69,15 +69,24 @@
       </section>
     </div>
 
-    <aside id="sidebar" class="sidebar" hidden>
+    <aside id="sidebar" class="sidebar" aria-label="Sessions" hidden>
       <div class="side-head">
-        <span>Background</span>
+        <span>Sessions</span>
         <button id="side-close" class="ibtn" title="Hide this list (⌘J)" aria-label="Hide this list">
           <svg viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         </button>
       </div>
       <div id="side-list" class="side-list"></div>
-      <div class="side-foot">Click a session to look at it. Its questions still appear as cards in the panel you are using.</div>
+      <div id="side-empty" class="side-empty" hidden>
+        <b>No sessions yet</b>
+        <span>Every terminal you open is listed here with what it is doing. When Claude opens other terminals for a piece of work, they are grouped under it as a job.</span>
+      </div>
+      <div class="side-foot" title="The same marks are used in each terminal's top bar and in the ⌘K list. A circle is a folder, a rounded square is a Git repository and a diamond is a job.">
+        <span class="legend"><span class="mark small working"></span>Working</span>
+        <span class="legend"><span class="mark small asking"></span>Needs you</span>
+        <span class="legend"><span class="mark small done"></span>Finished</span>
+        <span class="legend"><span class="mark small rest"></span>Ready</span>
+      </div>
     </aside>
   </div>
 
@@ -87,25 +96,43 @@
   <footer id="statusline" class="statusline"></footer>
 
   <section id="empty" class="empty">
-    <div class="shortcuts">
-      <kbd id="restore-key" hidden>⌘R</kbd><span id="restore-text" hidden></span>
-      <kbd>⌘N</kbd><span>New terminal</span>
-      <kbd>⌘K</kbd><span>Find an open terminal or a past session</span>
-      <kbd>/</kbd><span>Pick a harness in a new terminal</span>
-      <kbd>⌘S</kbd><span>Stack view of open harnesses</span>
-      <kbd>⌘U</kbd><span>Add files to the selected terminal</span>
-      <kbd>⌘F</kbd><span>Make the selected panel fill the window</span>
-      <kbd>⌘B</kbd><span>Move the selected panel to the background</span>
-      <kbd>⌘W</kbd><span>Close terminal</span>
-      <kbd>⌘1 to 9</kbd><span>Jump to a terminal</span>
-      <kbd>⌘/</kbd><span>All shortcuts</span>
+    <div class="empty-inner">
+      <h1>No terminals are open</h1>
+      <p>Each terminal runs Claude in one folder. Open one and tell Claude what you need. Claude can open more terminals when the work needs them, and each one is listed under Sessions.</p>
+      <div class="empty-actions">
+        <button id="empty-new" class="btn primary">New terminal <kbd>⌘N</kbd></button>
+        <button id="empty-restore" class="btn" hidden>Resume the terminals from last time <kbd>⌘R</kbd></button>
+        <button id="empty-find" class="btn">Find a past session <kbd>⌘K</kbd></button>
+      </div>
+      <div class="shortcuts">
+        <kbd>/</kbd><span>In a new terminal, type / to pick a saved folder</span>
+        <kbd>⌘1 to ⌘9</kbd><span>Go to a terminal by its number</span>
+        <kbd>⌘I</kbd><span>See everything that is waiting for your answer</span>
+        <kbd>⌘J</kbd><span>Show or hide the Sessions list</span>
+        <kbd>⌘/</kbd><span>All shortcuts</span>
+      </div>
     </div>
   </section>
 
   <dialog id="search-dialog" class="palette">
-    <input id="search-input" type="text" placeholder="Search open terminals and past sessions" spellcheck="false" autocomplete="off" />
+    <input id="search-input" type="text" placeholder="Find a terminal, a past session or an action. Type a number to go to that terminal." spellcheck="false" autocomplete="off" />
     <div id="search-list" class="list"></div>
-    <div class="hints"><kbd>↑</kbd><kbd>↓</kbd> choose <kbd>↵</kbd> resume <kbd>esc</kbd> close</div>
+    <div class="hints"><kbd>↑</kbd><kbd>↓</kbd> choose <kbd>↵</kbd> open <kbd>esc</kbd> close</div>
+  </dialog>
+
+  <!-- Everything that is waiting for your answer, one at a time, with room to read it (⌘I) -->
+  <dialog id="review-dialog" class="review" tabindex="-1" aria-label="What needs you"></dialog>
+
+  <!-- The app's own question window, used in place of the plain system one -->
+  <dialog id="confirm-dialog" class="confirm">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <div class="dialog-buttons">
+        <button value="cancel" id="confirm-cancel" class="btn">Cancel</button>
+        <button value="ok" id="confirm-ok" class="btn primary">OK</button>
+      </div>
+    </form>
   </dialog>
 
   <dialog id="settings-dialog">
@@ -163,6 +190,18 @@
               <input type="checkbox" id="auto-cvs" />
               <span>Keep a CV for each session<small>Lets new sessions find an expert session.</small></span>
             </label>
+            <fieldset class="limits">
+              <legend>Terminals that Claude opens</legend>
+              <div class="field inline">
+                <label for="max-terminals">Most terminals open at once</label>
+                <input id="max-terminals" type="number" min="2" max="40" />
+              </div>
+              <div class="field inline">
+                <label for="max-opens">Most that Claude can open in ten minutes</label>
+                <input id="max-opens" type="number" min="1" max="20" />
+              </div>
+              <p class="note">Claude stops and asks you when it reaches a limit. The limits stop one request from starting more sessions than your computer or your Claude plan can run. You can open more terminals yourself with <kbd>⌘N</kbd> at any time.</p>
+            </fieldset>
           </section>
 
           <section class="settings-page" data-page="display">
@@ -267,31 +306,47 @@
     </div>
     <div class="shortcut-columns">
       <section>
+        <h3>Moving between terminals</h3>
+        <div class="shortcut-guide">
+          <kbd>⌘1 to ⌘9</kbd><span>Go to the terminal with that number, on screen or in the background</span>
+          <kbd>⌘K</kbd><span>Find a terminal, a past session or an action. Type a number to go to that terminal.</span>
+          <kbd>⌃Tab</kbd><span>Next terminal. <kbd>⌃⇧Tab</kbd> goes to the previous one.</span>
+          <kbd>Click</kbd><span>Click "terminal 5" or "@5-name" in Claude's reply to go to that terminal</span>
+        </div>
+        <h3>What needs you</h3>
+        <div class="shortcut-guide">
+          <kbd>⌘I</kbd><span>Read each approval and question in a larger window, and answer it there</span>
+          <kbd>Card</kbd><span>A request from another terminal also shows as a card in the terminal you are using. Click a choice to answer it.</span>
+          <kbd>⌘J</kbd><span>Show or hide the Sessions list: every terminal, the jobs they belong to and their subagents</span>
+        </div>
         <h3>Terminals</h3>
         <div class="shortcut-guide">
           <kbd>⌘N</kbd><span>New terminal</span>
           <kbd>⌘W</kbd><span>Close the selected terminal</span>
-          <kbd>⌘1 to ⌘9</kbd><span>Jump to that terminal</span>
-          <kbd>⌘F</kbd><span>Make the selected terminal fill the window, or show all again</span>
+          <kbd>⌘F</kbd><span>Make the selected terminal fill the window, or show all again. Double-clicking its top bar does the same.</span>
           <kbd>⌘B</kbd><span>Move the selected terminal to the background, or open it as a panel again</span>
-          <kbd>⌘J</kbd><span>Show or hide the list of sessions running in the background</span>
+          <kbd>⌘S</kbd><span>Stack view of open harnesses, or back to all terminals</span>
           <kbd>⌘L</kbd><span>With an odd number of terminals, move the last one to the bottom or side</span>
           <kbd>⌘R</kbd><span>Bring back the terminals open when the app last closed</span>
         </div>
-        <h3>Finding things</h3>
+        <h3>Sessions a terminal mentioned with @</h3>
         <div class="shortcut-guide">
-          <kbd>⌘K</kbd><span>Find an open terminal or a past session</span>
-          <kbd>⌘S</kbd><span>Stack view of open harnesses, or back to all terminals</span>
-        </div>
-        <h3>Mentioned sessions</h3>
-        <div class="shortcut-guide">
-          <kbd>⌘↓</kbd><span>Show the sessions this terminal mentioned with @, full window</span>
+          <kbd>⌘↓</kbd><span>Show the sessions this terminal mentioned, full window</span>
           <kbd>⌘⇧↓</kbd><span>Show this terminal and every session it mentioned, side by side</span>
           <kbd>⌘← ⌘→</kbd><span>Move between those mentioned sessions</span>
-          <kbd>⌘↑</kbd><span>Go back: to the terminal you started from, or to all terminals</span>
+          <kbd>⌘↑</kbd><span>Go back to the terminal you started from, or to all terminals</span>
         </div>
       </section>
       <section>
+        <h3>The marks</h3>
+        <div class="shortcut-guide marks">
+          <span class="mark working"></span><span>Working. Claude is in the middle of a turn.</span>
+          <span class="mark asking"></span><span>Needs you. Claude stopped at an approval or a question.</span>
+          <span class="mark done"></span><span>Finished since you last looked at it</span>
+          <span class="mark rest"></span><span>Ready. Finished, and you have seen it.</span>
+          <span class="mark wrong"></span><span>Stopped by an error</span>
+          <span class="mark rest repo"></span><span>A square mark is a Git repository. A diamond is a job.</span>
+        </div>
         <h3>Files and copying</h3>
         <div class="shortcut-guide">
           <kbd>Drag</kbd><span>Select text in Claude and let go to copy it. Drag past the edge to keep going.</span>
@@ -314,13 +369,12 @@
           <kbd>@2</kbd><span>Use the session in terminal 2. Claude messages, searches or reads it as needed.</span>
           <kbd>⇧↵</kbd><span>New line in your message</span>
         </div>
-        <h3>In the top bar</h3>
+        <h3>In a terminal's top bar</h3>
         <div class="shortcut-guide">
+          <kbd>⌘5</kbd><span>The terminal's number, which is also the shortcut that goes to it</span>
           <kbd>Colour</kbd><span>Each harness has its own colour, so you can see which one a terminal is in</span>
           <kbd>Spinner</kbd><span>Shows how many subagents Claude is running. Hover to see what each one is doing.</span>
           <kbd>Expert</kbd><span>A past session that knows about your task. Click it to tell Claude to use it.</span>
-          <kbd>Opened</kbd><span>Claude in one terminal can open another terminal in a harness to help. A notice at the top right tells you.</span>
-          <kbd>Approval</kbd><span>When another terminal needs your approval or asks you a question, a small card appears in the one you are using. Click a choice to answer it there.</span>
         </div>
         <h3>App</h3>
         <div class="shortcut-guide">
@@ -334,6 +388,8 @@
   <script src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
   <script src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
   <script src="../node_modules/@xterm/addon-web-links/lib/addon-web-links.js"></script>
+  <script src="tree.js"></script>
+  <script src="prompt.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

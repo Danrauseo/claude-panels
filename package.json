@@ -11,7 +11,7 @@
     "dist": "node build/build-app.js",
     "install-app": "npm run dist && node build/install-app.js",
     "release": "node build/release.js",
-    "test": "node --test test/schedule.test.js test/tasks.test.js"
+    "test": "node --test test/schedule.test.js test/tasks.test.js test/tree.test.js test/prompt.test.js"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.11.0",

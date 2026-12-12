@@ -1,0 +1,64 @@
+// A stand-in for the app's back end, so the window can be opened in a plain browser to look at the design.
+// preview.js loads this before the window's own code. Nothing here runs in the real app.
+(() => {
+  const fake = (window.fake = { data: null, exit: null, menu: {}, open: null, app: null, results: {}, writes: [], activity: {}, sessions: [], repos: [], tasks: [] });
+  let nextPty = 1;
+  const home = '/Users/sam';
+  const settings = {
+    fileMode: 'link', prompts: {}, defaultPrompts: {}, claudeCommand: 'claude', fontSize: 13, simple: {},
+    fontFamily: 'JetBrains Mono', lineHeight: 1.1, letterSpacing: 0, theme: new URLSearchParams(location.search).get('theme') || 'claude',
+    oddLayout: 'bottom', workspace: [], recentLocations: [`${home}/work/board-pack`, `${home}/code/panels`],
+    harnesses: [
+      { name: 'manage', path: `${home}/work/manage` },
+      { name: 'cli', path: `${home}/code/cli` },
+      { name: 'finance', path: `${home}/work/finance-data` },
+      { name: 'web-app', path: `${home}/code/web-app` },
+      { name: 'research', path: `${home}/work/research` },
+    ],
+    autoTitles: false, autoCVs: false, classicDisplay: false, titles: {}, defaultModel: '', defaultAdvisor: '', codeModeSessions: {},
+    maxTerminals: 12, maxOpens: 4, home, appVersion: '0.12.0',
+  };
+  const on = (key) => (fn) => (fake[key] = fn);
+  window.panelsApi = {
+    startTerminal: async (opts) => {
+      const id = nextPty++;
+      return { id, sessionId: `s${opts.number}`, codeMode: false, repo: fake.repos.some((r) => opts.cwd.endsWith(r)) };
+    },
+    write: (id, data) => fake.writes.push([id, data]),
+    resize: () => {},
+    kill: () => {},
+    onData: on('data'),
+    onExit: on('exit'),
+    getSettings: async () => ({ ...settings }),
+    setSettings: async (changes) => Object.assign(settings, changes),
+    chooseFolder: async () => null,
+    folderExists: async () => true,
+    openFile: async () => {},
+    listSessions: async () => fake.sessions,
+    sessionActivity: async (ids) => Object.fromEntries(ids.map((id) => [id, fake.activity[id] || {}])),
+    sessionMentions: async () => ({}),
+    pickFiles: async () => [],
+    pathForFile: () => '',
+    isDir: async () => false,
+    makeTitle: async () => null,
+    getCVs: async () => ({}),
+    suggestExpert: async () => null,
+    copyReply: async () => ({ error: 'This is a preview.' }),
+    checkUpdate: async () => null,
+    runUpdate: async () => ({}),
+    onUpdateAvailable: () => {},
+    onUpdateProgress: () => {},
+    onMenu: (name, fn) => (fake.menu[name] = fn),
+    onOpenRequest: on('open'),
+    openResult: (id, result) => (fake.results[id] = result),
+    onAppRequest: on('app'),
+    appResult: (id, result) => (fake.results[id] = result),
+    listTasks: async () => fake.tasks,
+    pendingTasks: async () => [],
+    resolveTask: async () => ({}),
+    updateTask: async () => ({}),
+    removeTask: async () => ({}),
+    onTasksDue: () => {},
+    onTasksChanged: () => {},
+  };
+})();
