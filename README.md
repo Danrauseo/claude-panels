@@ -107,7 +107,7 @@ Claude uses the CLAUDE.md and settings it finds in the folder you start it in. Y
 
 Settings is split into pages: Harnesses, Files, Sessions and Display. The Harnesses page is a table. Its first row, **Default**, sets the model and advisor for your sessions, and each harness has a row below it. The advisor is a stronger model that Claude can consult at key moments, the same as Claude Code's `/advisor` command. For example, you can run sessions on Sonnet or Haiku with Opus as the advisor.
 
-- Each harness row has its own **Model** and **Advisor** menus and a **Code Mode** box. **Default** in a menu uses the choice in the Default row. Changes on this page are saved straight away.
+- Each harness row has its own **Model** and **Advisor** menus and a **Code Mode** switch. **Default** in a menu uses the choice in the Default row. Changes on this page are saved straight away.
 - In the Default row, **Claude Code's** leaves the choice to Claude Code. The advisor can also be **Off**, which turns it off even if Claude Code's own settings turn it on.
 - A session's harness is the one it was started in, or else the saved harness its folder is in. A session in no harness uses the defaults.
 - The app applies these when it starts or resumes a session, so a resumed session uses the harness's current choice. Inside a session, `/model` and `/advisor` still change them for that session.
@@ -122,10 +122,10 @@ Settings is split into pages: Harnesses, Files, Sessions and Display. The Harnes
 
 ### Code Mode
 
-Each harness row on the Harnesses page of Settings has a **Code Mode** box. When it is ticked, new sessions in that harness start with Claude Code's experimental Code Mode. In Code Mode, Claude can write a short piece of code that calls several tools and works with their results, instead of calling one tool at a time. Those terminals show **Code Mode** in their top bar.
+Each harness row on the Harnesses page of Settings has a **Code Mode** switch. When it is on, new sessions in that harness start with Claude Code's experimental Code Mode. In Code Mode, Claude can write a short piece of code that calls several tools and works with their results, instead of calling one tool at a time. Those terminals show **Code Mode** in their top bar.
 
-- A session that started with Code Mode can only be resumed with Code Mode. The app remembers which sessions started with it, so ⌘R, ⌘K and the stack view resume each session the way it started, even if you change the box later.
-- Changing the box does not change sessions that are already open.
+- A session that started with Code Mode can only be resumed with Code Mode. The app remembers which sessions started with it, so ⌘R, ⌘K and the stack view resume each session the way it started, even if you change the switch later.
+- Changing the switch does not change sessions that are already open.
 - Code Mode needs Claude Code 2.1.323 or newer. It is experimental, and it does not work with Remote Control.
 
 ## The strip on the left
@@ -133,6 +133,18 @@ Each harness row on the Harnesses page of Settings has a **Code Mode** box. When
 A narrow strip down the left side of the window has one button for each of the app's main actions. From the top they are New terminal, the Sessions list, What needs you, the stack view and Scheduled tasks. Keyboard shortcuts and Settings are at the bottom. The What needs you button shows an amber number when anything is waiting for your answer. Hold the mouse over a button to see its name and its shortcut.
 
 The icons in the strip and on the other buttons are from [Lucide](https://lucide.dev), under the ISC licence. A copy of the licence is in `renderer/lucide-licence.txt`.
+
+## Icons that move
+
+Most icons never move. An icon moves only when its button changes the layout of the window, and the movement shows that change.
+
+- **Sessions.** The pane on the left of the icon is drawn in while the list is open.
+- **Stack view.** The layers are spread apart while the stack view shows.
+- **Moving the last terminal.** The dividing line lies flat when it is at the bottom and stands up when it is at the side.
+- **Fill the window.** The two arrows move apart.
+- **To the background and back.** The arrow moves the way the terminal will go.
+
+A button that switches something on and off draws the current state, and holding the mouse over it shows what a press will give. A button that opens a separate window, such as Settings, stays still. The icons only move for the mouse, because keyboard shortcuts are used many times a day. Each movement takes 160 milliseconds, and people who have asked their Mac for less movement see no movement.
 
 ## What each terminal shows
 
@@ -291,7 +303,7 @@ A session that has worked on something for a while knows a lot about it. The app
 - **Hide thinking.** Claude's thinking summaries do not show in the conversation.
 - **No answer comparisons.** Claude Code does not show two answers and ask which is better. Claude Code marks this setting as internal, so it may change.
 - **Plain-language replies.** Claude is asked to write in plain, everyday language, to say what it is about to do and why, and to explain each approval in plain words.
-- **Code Mode follows each harness.** Code Mode is turned off unless the harness has its Code Mode box ticked, even if your own Claude Code settings turn it on. This also removes the Code Mode notice at the top of each session. A session keeps the Code Mode it started with when it is resumed.
+- **Code Mode follows each harness.** Code Mode is turned off unless the harness has its Code Mode switch on, even if your own Claude Code settings turn it on. This also removes the Code Mode notice at the top of each session. A session keeps the Code Mode it started with when it is resumed.
 - **Welcome line.** A line shown when a session starts. Claude Code shows it under a heading with your organisation's name.
 
 They apply to sessions that start or resume after you save.

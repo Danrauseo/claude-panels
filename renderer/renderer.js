@@ -340,6 +340,7 @@ function applyLayout() {
 
   emptyState.hidden = panels.some((p) => !p.inBackground) || view === 'stack';
   layoutBtn.hidden = !odd || view === 'stack' || Boolean(zoomed);
+  layoutBtn.classList.toggle('side', !bottom); // its icon shows where the last panel is now
   layoutBtn.title = bottom
     ? 'The last panel is at the bottom. Click to move it to the side (⌘L)'
     : 'The last panel is at the side. Click to move it to the bottom (⌘L)';
@@ -1270,15 +1271,15 @@ function showPanel(panel) {
 
 // Icons drawn from code. They are from Lucide, the same set as the icons in index.html.
 const ICON = {
-  fill: '<svg class="lu" viewBox="0 0 24 24"><path d="M15 3h6v6" /><path d="m21 3-7 7" /><path d="m3 21 7-7" /><path d="M9 21H3v-6" /></svg>',
-  close: '<svg class="lu" viewBox="0 0 24 24"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>',
-  toBackground: '<svg class="lu" viewBox="0 0 24 24"><path d="M12 17V3" /><path d="m6 11 6 6 6-6" /><path d="M19 21H5" /></svg>',
-  toGrid: '<svg class="lu" viewBox="0 0 24 24"><path d="m18 9-6-6-6 6" /><path d="M12 3v14" /><path d="M5 21h14" /></svg>',
-  lock: '<svg class="lu" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>',
-  lockOpen: '<svg class="lu" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 9.9-1" /></svg>',
-  tasks: '<svg class="lu" viewBox="0 0 24 24"><path d="M16 2v3" /><path d="M17 15.5v1.7l1 .625" /><path d="M21 8.936V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.935" /><path d="M3 9h9.873" /><path d="M8 2v3" /><circle cx="17" cy="17" r="5" /></svg>',
-  down: '<svg class="lu" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>',
-  chevron: '<svg class="lu" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></svg>',
+  fill: '<svg class="lu lu-maximize-2" viewBox="0 0 24 24"><path d="M15 3h6v6" /><path d="m21 3-7 7" /><path d="m3 21 7-7" /><path d="M9 21H3v-6" /></svg>',
+  close: '<svg class="lu lu-x" viewBox="0 0 24 24"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>',
+  toBackground: '<svg class="lu lu-arrow-down-to-line" viewBox="0 0 24 24"><path d="M12 17V3" /><path d="m6 11 6 6 6-6" /><path d="M19 21H5" /></svg>',
+  toGrid: '<svg class="lu lu-arrow-up-from-line" viewBox="0 0 24 24"><path d="m18 9-6-6-6 6" /><path d="M12 3v14" /><path d="M5 21h14" /></svg>',
+  lock: '<svg class="lu lu-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>',
+  lockOpen: '<svg class="lu lu-lock-open" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 9.9-1" /></svg>',
+  tasks: '<svg class="lu lu-calendar-clock" viewBox="0 0 24 24"><path d="M16 2v3" /><path d="M17 15.5v1.7l1 .625" /><path d="M21 8.936V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.935" /><path d="M3 9h9.873" /><path d="M8 2v3" /><circle cx="17" cy="17" r="5" /></svg>',
+  down: '<svg class="lu lu-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>',
+  chevron: '<svg class="lu lu-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></svg>',
 };
 
 function drawBackgroundButton(p) {
@@ -3128,7 +3129,7 @@ const harnessName = document.getElementById('harness-name');
 let draftPrompts = {};
 
 function currentMode() {
-  return form.querySelector('input[name="fileMode"]:checked').value;
+  return document.getElementById('file-mode').value;
 }
 
 function showPromptFor(mode) {
@@ -3213,12 +3214,14 @@ function renderHarnessList() {
     name.title = h.path;
     const box = el('input');
     box.type = 'checkbox';
+    box.className = 'switch';
     box.checked = Boolean(h.codeMode);
     box.title = "Start new sessions here in Claude Code's experimental Code Mode";
     box.addEventListener('change', () => saveHarness(h, { codeMode: box.checked }));
     const code = el('span', 'harness-code');
     code.append(box);
-    const remove = el('button', 'icon-x', '×');
+    const remove = el('button', 'head-btn');
+    remove.innerHTML = ICON.close;
     remove.type = 'button';
     remove.title = `Remove /${slug(h.name)}`;
     remove.addEventListener('click', async () => {
@@ -3248,7 +3251,8 @@ async function renderHarnessSuggestions() {
   box.innerHTML = '';
   box.hidden = folders.length === 0;
   if (!folders.length) return;
-  box.append(el('div', 'suggest-head', 'Recent folders'));
+  const card = el('div', 'set-card');
+  box.append(el('h3', 'set-title', 'Recent folders'), card);
   for (const dir of folders) {
     const row = el('div', 'suggest-row');
     const name = el('span', 'harness-name');
@@ -3262,7 +3266,7 @@ async function renderHarnessSuggestions() {
       refreshPickers();
     });
     row.append(name, add);
-    box.append(row);
+    card.append(row);
   }
 }
 
@@ -3303,7 +3307,7 @@ settingsNav.addEventListener('click', (e) => {
 function openSettings(page) {
   showSettingsPage(typeof page === 'string' ? page : settingsPage);
   draftPrompts = { ...settings.prompts };
-  form.querySelector(`input[name="fileMode"][value="${settings.fileMode}"]`).checked = true;
+  document.getElementById('file-mode').value = settings.fileMode;
   showPromptFor(settings.fileMode);
   document.getElementById('claude-command').value = settings.claudeCommand;
   document.getElementById('font-size').value = settings.fontSize;
@@ -3340,9 +3344,7 @@ function showFontPreview() {
 }
 document.getElementById('font-family').addEventListener('change', showFontPreview);
 
-form.querySelectorAll('input[name="fileMode"]').forEach((radio) =>
-  radio.addEventListener('change', () => showPromptFor(currentMode()))
-);
+document.getElementById('file-mode').addEventListener('change', () => showPromptFor(currentMode()));
 promptText.addEventListener('input', () => {
   draftPrompts[currentMode()] = promptText.value;
 });
