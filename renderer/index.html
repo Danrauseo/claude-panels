@@ -10,19 +10,19 @@
 <body>
   <!-- The strip down the left side: the app's main actions, one icon each. The icons are from Lucide. -->
   <nav class="rail" aria-label="Main actions">
-    <button id="new-btn" class="rail-btn" title="New terminal (⌘N)" aria-label="New terminal"><svg class="lu" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="M12 5v14" /></svg></button>
-    <button id="side-btn" class="rail-btn" title="Show or hide the Sessions list: every terminal, the jobs they belong to and their subagents (⌘J)" aria-label="Sessions"><svg class="lu" viewBox="0 0 24 24"><path d="M8 5h13" /><path d="M13 12h8" /><path d="M13 19h8" /><path d="M3 10a2 2 0 0 0 2 2h3" /><path d="M3 5v12a2 2 0 0 0 2 2h3" /></svg></button>
-    <button id="needs-btn" class="rail-btn" title="Read everything that is waiting for your answer (⌘I)" aria-label="What needs you"><svg class="lu" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11" /></svg><span id="needs-count" class="need-count" hidden>0</span></button>
-    <button id="stack-btn" class="rail-btn" title="Stack view of open harnesses (⌘S)" aria-label="Stack view"><svg class="lu" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /></svg></button>
-    <button id="tasks-btn" class="rail-btn" title="Scheduled tasks" aria-label="Scheduled tasks"><svg class="lu" viewBox="0 0 24 24"><path d="M16 2v3" /><path d="M17 15.5v1.7l1 .625" /><path d="M21 8.936V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.935" /><path d="M3 9h9.873" /><path d="M8 2v3" /><circle cx="17" cy="17" r="5" /></svg></button>
+    <button id="new-btn" class="rail-btn" title="New terminal (⌘N)" aria-label="New terminal"><svg class="lu lu-plus" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="M12 5v14" /></svg></button>
+    <button id="side-btn" class="rail-btn" title="Show or hide the Sessions list: every terminal, the jobs they belong to and their subagents (⌘J)" aria-label="Sessions"><svg class="lu lu-pane" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /><rect class="pane" x="5.2" y="5.2" width="3.8" height="13.6" rx="0.8" /><path d="M9 3v18" /></svg></button>
+    <button id="needs-btn" class="rail-btn" title="Read everything that is waiting for your answer (⌘I)" aria-label="What needs you"><svg class="lu lu-inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11" /></svg><span id="needs-count" class="need-count" hidden>0</span></button>
+    <button id="stack-btn" class="rail-btn" title="Stack view of open harnesses (⌘S)" aria-label="Stack view"><svg class="lu lu-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /></svg></button>
+    <button id="tasks-btn" class="rail-btn" title="Scheduled tasks" aria-label="Scheduled tasks"><svg class="lu lu-calendar-clock" viewBox="0 0 24 24"><path d="M16 2v3" /><path d="M17 15.5v1.7l1 .625" /><path d="M21 8.936V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.935" /><path d="M3 9h9.873" /><path d="M8 2v3" /><circle cx="17" cy="17" r="5" /></svg></button>
     <span class="rail-gap"></span>
-    <button id="shortcuts-btn" class="rail-btn" title="Keyboard shortcuts (⌘/)" aria-label="Keyboard shortcuts"><svg class="lu" viewBox="0 0 24 24"><path d="M10 8h.01" /><path d="M12 12h.01" /><path d="M14 8h.01" /><path d="M16 12h.01" /><path d="M18 8h.01" /><path d="M6 8h.01" /><path d="M7 16h10" /><path d="M8 12h.01" /><rect width="20" height="16" x="2" y="4" rx="2" /></svg></button>
-    <button id="settings-btn" class="rail-btn" title="Settings (⌘,)" aria-label="Settings"><svg class="lu" viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" /></svg></button>
+    <button id="shortcuts-btn" class="rail-btn" title="Keyboard shortcuts (⌘/)" aria-label="Keyboard shortcuts"><svg class="lu lu-keyboard" viewBox="0 0 24 24"><path d="M10 8h.01" /><path d="M12 12h.01" /><path d="M14 8h.01" /><path d="M16 12h.01" /><path d="M18 8h.01" /><path d="M6 8h.01" /><path d="M7 16h10" /><path d="M8 12h.01" /><rect width="20" height="16" x="2" y="4" rx="2" /></svg></button>
+    <button id="settings-btn" class="rail-btn" title="Settings (⌘,)" aria-label="Settings"><svg class="lu lu-settings" viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" /></svg></button>
   </nav>
 
   <header class="toolbar">
     <div class="toolbar-left">
-      <button id="layout-btn" class="ibtn" title="Move the last panel to the bottom or the side (⌘L)" aria-label="Layout" hidden><svg class="lu" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M3 15h18" /></svg></button>
+      <button id="layout-btn" class="ibtn" title="Move the last panel to the bottom or the side (⌘L)" aria-label="Layout" hidden><svg class="lu lu-panel-bottom" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M3 15h18" /></svg></button>
       <button id="filter-chip" class="chip" title="Show all terminals (⌘S)" hidden>
         Showing <span id="filter-name"></span> <kbd>⌘S</kbd> show all
       </button>
@@ -32,7 +32,7 @@
       <button id="nav-chip" class="chip" title="Back to the panel you came from (⌘↑)" hidden></button>
     </div>
     <button id="search-btn" class="searchbar" title="Find a terminal, a past session or an action (⌘K)">
-      <svg class="lu" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34" /><circle cx="11" cy="11" r="8" /></svg>
+      <svg class="lu lu-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34" /><circle cx="11" cy="11" r="8" /></svg>
       <span>Find</span>
       <kbd>⌘K</kbd>
     </button>
@@ -66,7 +66,7 @@
           <span id="peek-label" class="peek-label"></span>
           <button id="peek-open" class="btn">Open as a panel <kbd>⌘B</kbd></button>
           <button id="peek-hide" class="ibtn" title="Hide it. It keeps working in the background (⌘J shows the list)" aria-label="Hide">
-            <svg class="lu" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
+            <svg class="lu lu-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
           </button>
         </div>
         <div id="peek-body" class="peek-body"></div>
@@ -124,14 +124,16 @@
           <button type="button" data-page="simple">Simple</button>
         </nav>
         <div class="settings-pages">
+          <!-- Every page is built from the same parts: a card of rows, each with a name, an optional
+               line under it, and one control on the right. -->
           <section class="settings-page" data-page="harnesses">
-            <p class="page-intro">Start one with <code>/name</code> in a new terminal. Changes are saved straight away.</p>
-            <div class="harness-table" id="harness-list"></div>
+            <p class="page-intro">Start one with <code>/name</code> in a new terminal. Changes on this page are saved straight away.</p>
+            <div class="set-card harness-table" id="harness-list"></div>
             <div class="harness-add">
               <input id="harness-name" type="text" placeholder="New harness name" spellcheck="false" />
               <button type="button" id="harness-add-btn" class="btn">Choose folder and add</button>
             </div>
-            <div id="harness-suggest" class="harness-suggest" hidden></div>
+            <div id="harness-suggest" class="set-group" hidden></div>
           </section>
 
           <section class="settings-page" data-page="tasks">
@@ -140,127 +142,126 @@
           </section>
 
           <section class="settings-page" data-page="files">
-            <fieldset>
-              <legend>When Claude creates a file</legend>
-              <label class="radio"><input type="radio" name="fileMode" value="open" /> Open it straight away</label>
-              <label class="radio"><input type="radio" name="fileMode" value="link" /> Give me a link</label>
-              <label class="radio"><input type="radio" name="fileMode" value="off" /> Do nothing extra</label>
-            </fieldset>
-            <div class="field" id="prompt-field">
-              <label for="prompt-text">Instruction added to Claude</label>
-              <textarea id="prompt-text" rows="5"></textarea>
-              <button type="button" id="prompt-reset" class="link-btn">Reset to the default wording</button>
+            <div class="set-card">
+              <label class="set-row">
+                <span class="set-text"><span class="set-name">When Claude creates a file</span></span>
+                <select id="file-mode"><option value="open">Open it straight away</option><option value="link">Give me a link</option><option value="off">Do nothing extra</option></select>
+              </label>
+              <div class="set-row stack" id="prompt-field">
+                <label class="set-name" for="prompt-text">Instruction added to Claude</label>
+                <textarea id="prompt-text" rows="5"></textarea>
+                <button type="button" id="prompt-reset" class="link-btn">Reset to the default wording</button>
+              </div>
             </div>
           </section>
 
           <section class="settings-page" data-page="sessions">
-            <div class="field">
-              <label for="claude-command">Command used to start Claude</label>
-              <input id="claude-command" type="text" spellcheck="false" />
+            <div class="set-card">
+              <label class="set-row">
+                <span class="set-text"><span class="set-name">Command used to start Claude</span></span>
+                <input id="claude-command" type="text" spellcheck="false" />
+              </label>
+              <label class="set-row" title="The app asks Haiku for a short title for each session. A name you set with /rename is used instead.">
+                <span class="set-text"><span class="set-name">Name terminals automatically</span><small>Uses Haiku, which costs very little.</small></span>
+                <input type="checkbox" class="switch" id="auto-titles" />
+              </label>
+              <label class="set-row" title="After 5 of your messages, the app asks Haiku for a short CV of what the session has worked on. New sessions use the CVs to find an expert session for a task.">
+                <span class="set-text"><span class="set-name">Keep a CV for each session</span><small>Lets new sessions find an expert session.</small></span>
+                <input type="checkbox" class="switch" id="auto-cvs" />
+              </label>
             </div>
-            <label class="check" title="The app asks Haiku for a short title for each session. A name you set with /rename is used instead.">
-              <input type="checkbox" id="auto-titles" />
-              <span>Name terminals automatically<small>Uses Haiku, which costs very little.</small></span>
-            </label>
-            <label class="check" title="After 5 of your messages, the app asks Haiku for a short CV of what the session has worked on. New sessions use the CVs to find an expert session for a task.">
-              <input type="checkbox" id="auto-cvs" />
-              <span>Keep a CV for each session<small>Lets new sessions find an expert session.</small></span>
-            </label>
-            <fieldset class="limits">
-              <legend>Terminals that Claude opens</legend>
-              <div class="field inline">
-                <label for="max-terminals">Most terminals open at once</label>
+            <div class="set-group">
+              <h3 class="set-title">Terminals that Claude opens</h3>
+              <div class="set-card">
+              <label class="set-row">
+                <span class="set-text"><span class="set-name">Most terminals open at once</span></span>
                 <input id="max-terminals" type="number" min="2" max="40" />
-              </div>
-              <div class="field inline">
-                <label for="max-opens">Most that Claude can open in ten minutes</label>
+              </label>
+              <label class="set-row">
+                <span class="set-text"><span class="set-name">Most that Claude can open in ten minutes</span></span>
                 <input id="max-opens" type="number" min="1" max="20" />
+              </label>
               </div>
-              <p class="note">Claude stops and asks you when it reaches a limit. The limits stop one request from starting more sessions than your computer or your Claude plan can run. You can open more terminals yourself with <kbd>⌘N</kbd> at any time.</p>
-            </fieldset>
+              <p class="set-note">Claude stops and asks you when it reaches a limit. The limits stop one request from starting more sessions than your computer or your Claude plan can run. You can open more terminals yourself with <kbd>⌘N</kbd> at any time.</p>
+            </div>
           </section>
 
           <section class="settings-page" data-page="display">
-            <label class="check" title="The full-screen display only keeps what is on screen. The classic display keeps the whole conversation in the terminal.">
-              <input type="checkbox" id="classic-display" />
-              <span>Classic display<small>Keeps the whole conversation in the terminal, so you can scroll back and copy any of it.</small></span>
-            </label>
-            <div class="field inline">
-              <label for="theme">Colours</label>
-              <select id="theme">
-                <option value="claude">Claude</option>
-                <option value="blue">Blue</option>
-              </select>
-            </div>
-            <div class="field inline">
-              <label for="font-family" title="Fixed-width fonts installed on this Mac. To use another font, install it in Font Book and open Settings again.">Font</label>
-              <select id="font-family"></select>
-              <span id="font-preview" class="font-preview">⏺ Reading 1 file… 0Oo 1lI {}</span>
-            </div>
-            <div class="field inline">
-              <label for="line-height">Line spacing</label>
-              <select id="line-height">
-                <option value="1">Normal</option>
-                <option value="1.1">Relaxed</option>
-                <option value="1.25">Loose</option>
-              </select>
-            </div>
-            <div class="field inline">
-              <label for="letter-spacing">Letter spacing</label>
-              <select id="letter-spacing">
-                <option value="0">Normal</option>
-                <option value="0.5">Wide</option>
-                <option value="1">Wider</option>
-              </select>
-            </div>
-            <div class="field inline">
-              <label for="font-size">Text size</label>
-              <input id="font-size" type="number" min="9" max="24" />
+            <div class="set-card">
+              <label class="set-row">
+                <span class="set-text"><span class="set-name">Colours</span></span>
+                <select id="theme"><option value="claude">Claude</option><option value="blue">Blue</option></select>
+              </label>
+              <label class="set-row" title="Fixed-width fonts installed on this Mac. To use another font, install it in Font Book and open Settings again.">
+                <span class="set-text"><span class="set-name">Font</span><small id="font-preview" class="font-preview">⏺ Reading 1 file… 0Oo 1lI {}</small></span>
+                <select id="font-family"></select>
+              </label>
+              <label class="set-row">
+                <span class="set-text"><span class="set-name">Text size</span></span>
+                <input id="font-size" type="number" min="9" max="24" />
+              </label>
+              <label class="set-row">
+                <span class="set-text"><span class="set-name">Line spacing</span></span>
+                <select id="line-height"><option value="1">Normal</option><option value="1.1">Relaxed</option><option value="1.25">Loose</option></select>
+              </label>
+              <label class="set-row">
+                <span class="set-text"><span class="set-name">Letter spacing</span></span>
+                <select id="letter-spacing"><option value="0">Normal</option><option value="0.5">Wide</option><option value="1">Wider</option></select>
+              </label>
+              <label class="set-row" title="The full-screen display only keeps what is on screen. The classic display keeps the whole conversation in the terminal.">
+                <span class="set-text"><span class="set-name">Classic display</span><small>Keeps the whole conversation in the terminal, so you can scroll back and copy any of it.</small></span>
+                <input type="checkbox" class="switch" id="classic-display" />
+              </label>
             </div>
           </section>
 
           <section class="settings-page" data-page="simple">
             <p class="page-intro">Make Claude Code's screen plainer for people new to it.</p>
-            <label class="check">
-              <input type="checkbox" data-simple="hideTips" />
-              <span>Hide tips<small>No tips under the spinner while Claude works.</small></span>
-            </label>
-            <label class="check">
-              <input type="checkbox" data-simple="plainSpinner" />
-              <span>Say "Working"<small>The spinner says "Working" instead of words such as "Pondering".</small></span>
-            </label>
-            <label class="check">
-              <input type="checkbox" data-simple="hideTurnDuration" />
-              <span>Hide reply times<small>No "Cooked for 1m 2s" line after each reply.</small></span>
-            </label>
-            <label class="check">
-              <input type="checkbox" data-simple="plainStatusLine" />
-              <span>Plain status line<small>A line at the bottom with the folder, the model and how to stop Claude. It replaces your own status line.</small></span>
-            </label>
-            <label class="check">
-              <input type="checkbox" data-simple="plainSymbols" />
-              <span>Hide the ⎿ symbol<small>Claude Code puts it before each tool result. The app shows a space instead.</small></span>
-            </label>
-            <label class="check">
-              <input type="checkbox" data-simple="hideThinking" />
-              <span>Hide thinking<small>Claude's thinking summaries do not show in the conversation.</small></span>
-            </label>
-            <label class="check">
-              <input type="checkbox" data-simple="noComparisons" />
-              <span>No answer comparisons<small>Claude Code does not show two answers and ask which is better.</small></span>
-            </label>
-            <label class="check">
-              <input type="checkbox" data-simple="plainReplies" />
-              <span>Plain-language replies<small>Claude is asked to write in plain, everyday language and explain each approval.</small></span>
-            </label>
-            <label class="check">
-              <input type="checkbox" data-simple="codeModeFromHarness" />
-              <span>Code Mode follows each harness<small>Turns Code Mode off unless the harness has it ticked, even if your Claude Code settings turn it on. This also removes the Code Mode notice.</small></span>
-            </label>
-            <div class="field">
-              <label for="simple-welcome">Welcome line</label>
-              <small>Shown when a session starts, under a heading with your organisation's name.</small>
-              <input id="simple-welcome" type="text" maxlength="200" placeholder="For example: Type what you need and press Return." />
+            <div class="set-card">
+              <label class="set-row">
+                <span class="set-text"><span class="set-name">Hide tips</span><small>No tips under the spinner while Claude works.</small></span>
+                <input type="checkbox" class="switch" data-simple="hideTips" />
+              </label>
+              <label class="set-row">
+                <span class="set-text"><span class="set-name">Say "Working"</span><small>The spinner says "Working" instead of words such as "Pondering".</small></span>
+                <input type="checkbox" class="switch" data-simple="plainSpinner" />
+              </label>
+              <label class="set-row">
+                <span class="set-text"><span class="set-name">Hide reply times</span><small>No "Cooked for 1m 2s" line after each reply.</small></span>
+                <input type="checkbox" class="switch" data-simple="hideTurnDuration" />
+              </label>
+              <label class="set-row">
+                <span class="set-text"><span class="set-name">Plain status line</span><small>A line at the bottom with the folder, the model and how to stop Claude. It replaces your own status line.</small></span>
+                <input type="checkbox" class="switch" data-simple="plainStatusLine" />
+              </label>
+              <label class="set-row">
+                <span class="set-text"><span class="set-name">Hide the ⎿ symbol</span><small>Claude Code puts it before each tool result. The app shows a space instead.</small></span>
+                <input type="checkbox" class="switch" data-simple="plainSymbols" />
+              </label>
+              <label class="set-row">
+                <span class="set-text"><span class="set-name">Hide thinking</span><small>Claude's thinking summaries do not show in the conversation.</small></span>
+                <input type="checkbox" class="switch" data-simple="hideThinking" />
+              </label>
+              <label class="set-row">
+                <span class="set-text"><span class="set-name">No answer comparisons</span><small>Claude Code does not show two answers and ask which is better.</small></span>
+                <input type="checkbox" class="switch" data-simple="noComparisons" />
+              </label>
+              <label class="set-row">
+                <span class="set-text"><span class="set-name">Plain-language replies</span><small>Claude is asked to write in plain, everyday language and explain each approval.</small></span>
+                <input type="checkbox" class="switch" data-simple="plainReplies" />
+              </label>
+              <label class="set-row">
+                <span class="set-text"><span class="set-name">Code Mode follows each harness</span><small>Turns Code Mode off unless the harness has it switched on, even if your Claude Code settings turn it on. This also removes the Code Mode notice.</small></span>
+                <input type="checkbox" class="switch" data-simple="codeModeFromHarness" />
+              </label>
+            </div>
+            <div class="set-group">
+              <div class="set-card">
+                <div class="set-row stack">
+                  <span class="set-text"><label class="set-name" for="simple-welcome">Welcome line</label><small>Shown when a session starts, under a heading with your organisation's name.</small></span>
+                  <input id="simple-welcome" type="text" maxlength="200" placeholder="For example: Type what you need and press Return." />
+                </div>
+              </div>
             </div>
           </section>
         </div>

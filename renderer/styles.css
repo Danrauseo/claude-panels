@@ -292,6 +292,52 @@ code { font-family: var(--mono); font-size: 12px; color: var(--text); }
 }
 .link-btn:hover { color: var(--text); text-decoration: underline; }
 
+/* ---------- Icons that show what a press will do ----------
+
+   Most icons never move. An icon moves only when its button changes the layout of the window, and the
+   movement shows that change: a pane is drawn in, the layers spread apart, a dividing line turns, an
+   arrow moves the way the terminal will go. A button that opens a separate window, such as Settings,
+   or one whose icon is already plain, such as the cross that closes a terminal, stays still.
+
+   Every moving icon follows the same rules, so buttons that sit together behave alike.
+   - A button that switches something on and off draws the current state. Holding the mouse over it
+     shows the other state, which is what a press will give.
+   - It only moves for the mouse. A keyboard shortcut does the same job with no movement, because
+     shortcuts are used many times a day.
+   - It takes 160ms, slows towards the end, and can turn back part way. Only position, size and
+     strength change, so it stays smooth while the terminals are busy.
+   - People who have asked their computer for less movement see the change with no movement. */
+.lu > * { transition: transform 160ms var(--ease), opacity 160ms var(--ease); transform-box: view-box; transform-origin: 12px 12px; }
+
+/* Sessions: the pane on the left is drawn in while the list is open. */
+.lu-pane .pane { fill: currentColor; stroke: none; opacity: 0; transform: scaleX(0); transform-origin: 9px 12px; }
+.rail-btn.on .lu-pane .pane { opacity: 0.85; transform: none; }
+
+/* Stack view: the layers sit close together, and are spread apart while the stack view shows. */
+.lu-layers > :nth-child(1) { transform: translateY(2px); }
+.lu-layers > :nth-child(3) { transform: translateY(-2px); }
+.rail-btn.on .lu-layers > * { transform: none; }
+
+/* Layout: the dividing line lies flat when the last terminal is at the bottom and stands up when it is at the side. */
+#layout-btn.side .lu-panel-bottom > path { transform: rotate(-90deg); }
+
+@media (hover: hover) {
+  .rail-btn:not(.on):hover .lu-pane .pane { opacity: 0.85; transform: none; }
+  .rail-btn.on:hover .lu-pane .pane { opacity: 0; transform: scaleX(0); }
+  .rail-btn:not(.on):hover .lu-layers > * { transform: none; }
+  .rail-btn.on:hover .lu-layers > :nth-child(1) { transform: translateY(2px); }
+  .rail-btn.on:hover .lu-layers > :nth-child(3) { transform: translateY(-2px); }
+  #layout-btn:not(.side):hover .lu-panel-bottom > path { transform: rotate(-90deg); }
+  #layout-btn.side:hover .lu-panel-bottom > path { transform: none; }
+  /* Fill the window, and read a request in a larger window: the two arrows move apart. */
+  :is(button, .head-btn):hover > .lu-maximize-2 > :nth-child(-n + 2) { transform: translate(1.5px, -1.5px); }
+  :is(button, .head-btn):hover > .lu-maximize-2 > :nth-child(n + 3) { transform: translate(-1.5px, 1.5px); }
+  /* To the background and back: the arrow moves the way the terminal will go. The drawer's hide button does the same. */
+  button:hover > .lu-arrow-down-to-line > :nth-child(-n + 2) { transform: translateY(2px); }
+  button:hover > .lu-arrow-up-from-line > :nth-child(-n + 2) { transform: translateY(-2px); }
+  #peek-hide:hover > .lu-chevron-down > * { transform: translateY(2px); }
+}
+
 /* ---------- The strip down the left side ----------
 
    One icon for each of the app's main actions. The window's own close, minimise and zoom buttons sit
@@ -631,98 +677,141 @@ dialog.confirm h2 { margin-bottom: 8px; line-height: 1.35; }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 .dialog-hint { margin-right: auto; color: var(--faint); font-size: 12px; align-self: center; }
 
-/* ---------- Settings ---------- */
+/* ---------- Settings ----------
+
+   Every page is built from the same parts. A card holds rows. A row has a name on the left, an optional
+   line under the name that says what the setting does, and one control on the right: a switch, a list
+   to choose from, or a box to type in. A small title sits above a card when the page has more than one. */
 
 #settings-dialog { width: 780px; height: min(660px, 86vh); overflow: hidden; }
 #settings-dialog[open] { display: flex; flex-direction: column; }
 #settings-form { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .settings-body { display: grid; grid-template-columns: 156px 1fr; gap: 20px; flex: 1; min-height: 0; }
-.settings-nav { display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--border); padding-right: 12px; }
+.settings-nav { display: flex; flex-direction: column; gap: 2px; }
 .settings-nav button {
   text-align: left; background: none; border: none; color: var(--muted); font: inherit;
   height: 30px; padding: 0 10px; border-radius: var(--r2); cursor: pointer;
 }
 .settings-nav button:hover { background: var(--hover); color: var(--text); }
 .settings-nav button.on { background: var(--lifted); color: var(--text); box-shadow: var(--lift-row); }
-.settings-pages { overflow: auto; min-height: 0; padding-right: 6px; }
-#settings-form .dialog-buttons { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px; }
+/* Room around the cards for their shadows, which the scrolling area would otherwise cut off. */
+.settings-pages { overflow: auto; min-height: 0; margin: -4px -6px -4px -4px; padding: 4px 10px 12px 4px; }
+#settings-form .dialog-buttons { padding-top: 12px; margin-top: 4px; }
+.page-intro { margin: 0 2px 12px; color: var(--muted); line-height: 1.5; }
 
-fieldset { border: none; padding: 0; margin: 0 0 14px; }
-legend { font-weight: 400; margin-bottom: 6px; padding: 0; }
-fieldset.limits { margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--border); }
-.radio { display: block; padding: 3px 0; cursor: pointer; }
+.set-group { margin-top: 18px; }
+.set-title { margin: 0 2px 8px; font-size: 12px; font-weight: 400; color: var(--faint); }
+.set-card { background: var(--raised); border-radius: var(--r3); box-shadow: var(--lift-row); }
+.set-row { display: flex; align-items: center; gap: 16px; min-height: 44px; padding: 8px 14px; }
+.set-row + .set-row, .set-card > * + * { border-top: 1px solid var(--border); }
+label.set-row { cursor: default; }
+.set-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.set-name { color: var(--text); }
+.set-text small { font-size: 12px; line-height: 1.4; color: var(--muted); }
+.set-row.stack { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 14px; }
+.set-row.stack .link-btn { align-self: flex-start; font-size: 12px; }
+.set-note { margin: 8px 2px 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.font-preview { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* A switch. It is the accent colour while it is on, like the other things that are selected. */
+input.switch {
+  appearance: none;
+  position: relative;
+  width: 32px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+  background: rgb(var(--ink) / 0.16);
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background-color var(--fast);
+}
+input.switch::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+  transition: transform var(--fast) var(--ease);
+}
+input.switch:checked { background: var(--accent); }
+input.switch:checked::before { transform: translateX(14px); }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 
-.field { margin-bottom: 12px; display: flex; flex-direction: column; gap: 4px; }
-.field.inline { flex-direction: row; align-items: center; gap: 10px; }
-.field label { font-weight: 400; }
-.field small, .note { color: var(--muted); }
-.note { margin: 6px 0 0; line-height: 1.5; }
-.field input, .field textarea, .harness-add input {
+/* A list to choose from looks like a button, with a small arrow at its right-hand end. */
+select {
+  appearance: none;
+  height: 28px;
+  max-width: 100%;
+  padding: 0 28px 0 10px;
+  font: 13px var(--ui);
+  color: var(--text);
+  background: var(--btn) url("icons/chevron-down.svg") no-repeat right 8px center / 13px;
+  border: 1px solid var(--btn-border);
+  border-radius: var(--r2);
+  box-shadow: var(--lift-btn);
+  cursor: pointer;
+}
+select:hover { background-color: var(--btn-hover); }
+
+/* A box to type in is set into the surface. */
+.set-row input:not(.switch), .set-row textarea, .field input, .field textarea, .harness-add input {
   font: inherit;
   color: var(--text);
   background: var(--sunken);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border);
   border-radius: var(--r2);
-  padding: 6px 9px;
+  padding: 5px 9px;
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.35);
 }
-.field input:focus, .field textarea:focus, .harness-add input:focus, select:focus { outline: none; border-color: var(--focus); }
-.field textarea { resize: vertical; line-height: 1.45; }
-.field input[type="number"] { width: 64px; font-variant-numeric: tabular-nums; }
-.font-preview { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.settings-page .field.inline > label { width: 104px; flex: none; }
-.settings-page .limits .field.inline > label { width: 260px; font-weight: 400; }
-.settings-page .field select { width: 170px; padding: 5px 8px; font-size: 13px; }
-.field .link-btn { align-self: flex-start; font-size: 12px; }
-.harness-row select, .field select {
-  width: 100%; background: var(--btn); color: var(--text); border: 1px solid var(--btn-border); border-radius: var(--r2);
-  font: inherit; font-size: 12px; padding: 4px 6px;
-}
-.page-intro { margin: 0 0 12px; color: var(--muted); line-height: 1.5; }
-.check { display: flex; gap: 9px; align-items: flex-start; padding: 6px 0; margin-bottom: 4px; cursor: pointer; }
-.check input { margin-top: 3px; }
-.check span { display: flex; flex-direction: column; font-weight: 400; }
-.check small { font-weight: 400; color: var(--muted); }
+.set-row input[type="text"] { width: 220px; }
+.set-row.stack input[type="text"] { width: 100%; }
+.set-row input[type="number"], .field input[type="number"] { width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+.set-row textarea, .field textarea { resize: vertical; line-height: 1.45; }
+:is(.set-row, .field, .harness-add) :is(input, textarea):focus, select:focus { outline: none; border-color: var(--focus); }
 
+/* A few controls with a name above them, for editing a scheduled task. */
+.field { margin-bottom: 12px; display: flex; flex-direction: column; gap: 4px; }
+.field.inline { flex-direction: row; align-items: center; gap: 10px; }
+.field small { color: var(--muted); }
+
+/* The Harnesses page: one row for each harness, with its model, its advisor and Code Mode. */
 .harness-table { display: flex; flex-direction: column; margin-bottom: 12px; }
-.harness-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) 120px 150px 76px 24px; gap: 10px; align-items: center;
-  padding: 8px 2px; border-bottom: 1px solid var(--border);
-}
-.harness-row.head { padding-top: 0; font-size: 12px; font-weight: 400; color: var(--faint); }
-.harness-row.default .label { color: var(--text); font-family: inherit; font-weight: 400; }
+.harness-row { display: grid; grid-template-columns: minmax(0, 1fr) 142px 150px 70px 24px; gap: 10px; align-items: center; min-height: 44px; padding: 6px 10px 6px 14px; }
+.harness-row.head { min-height: 32px; font-size: 12px; color: var(--faint); }
+.harness-row.head > :nth-child(4) { text-align: center; }
+.harness-row select { width: 100%; }
 .harness-name { display: flex; flex-direction: column; min-width: 0; }
 .harness-name .label { color: var(--text); }
 .harness-name .detail { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .harness-code { display: flex; justify-content: center; }
-.icon-x { width: 24px; height: 24px; background: none; border: none; color: var(--faint); font-size: 15px; line-height: 1; cursor: pointer; padding: 0; border-radius: var(--r1); }
-.icon-x:hover { color: var(--text); background: var(--hover); }
-.harness-add { display: flex; gap: 6px; align-items: center; }
-.harness-add input { width: 180px; }
-.harness-suggest { margin-top: 18px; }
-.suggest-head { font-size: 12px; font-weight: 400; color: var(--faint); padding-bottom: 4px; border-bottom: 1px solid var(--border); }
-.suggest-row { display: flex; align-items: center; gap: 10px; padding: 7px 2px; border-bottom: 1px solid var(--border); }
+.harness-add { display: flex; gap: 6px; align-items: center; margin: 0 2px; }
+.harness-add input { width: 200px; height: 28px; }
+.suggest-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 14px; }
 .suggest-row .harness-name { flex: 1; }
 
-/* The Scheduled tasks page */
-.task-list { display: flex; flex-direction: column; }
-.task-row { padding: 10px 2px; border-bottom: 1px solid var(--border); }
+/* The Scheduled tasks page: one card for each task. */
+.task-list { display: flex; flex-direction: column; gap: 8px; }
+.task-row, .task-edit { padding: 12px 14px; background: var(--raised); border-radius: var(--r3); box-shadow: var(--lift-row); }
 .task-row.finished { opacity: 0.65; }
 .task-top { display: flex; align-items: center; gap: 8px; }
-.task-title { font-weight: 400; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-title { font-weight: 600; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-top .harness { font-size: 12px; }
 .task-top .link-btn { font-size: 12px; }
 .task-top .link-btn:first-of-type { margin-left: auto; }
 .task-meta { color: var(--muted); margin-top: 3px; }
 .task-by { color: var(--faint); font-size: 12px; margin-top: 1px; }
 .task-prompt { color: var(--muted); font-size: 12px; margin-top: 4px; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.task-group { margin-top: 16px; font-size: 12px; font-weight: 400; color: var(--faint); }
-.task-edit { padding: 12px 2px; border-bottom: 1px solid var(--border); }
+.task-group { margin: 10px 2px 0; font-size: 12px; color: var(--faint); }
 .task-edit .field select { width: 240px; }
 .task-edit .field input[type="text"] { width: 100%; }
 .task-edit .field input[type="date"], .task-edit .field input[type="time"] { width: 160px; }
 .task-days { display: flex; gap: 10px; flex-wrap: wrap; }
-.task-day { display: flex; gap: 4px; align-items: center; font-weight: 400 !important; }
+.task-day { display: flex; gap: 4px; align-items: center; }
 
 /* ---------- Shortcuts window (⌘/) ---------- */
 
