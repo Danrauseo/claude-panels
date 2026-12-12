@@ -248,22 +248,16 @@ class KeyList {
         continue;
       }
       const index = this.items.indexOf(entry);
-      // A terminal or a past session has two lines: its mark, harness and name, then its folder. An open
-      // terminal ends with its key and a past session ends with how long ago it was used.
-      const twoLine = Boolean(entry.when || entry.state !== undefined);
-      const row = el('div', 'item' + (twoLine ? ' two-line' : ''));
-      if (twoLine) {
-        const top = el('div', 'row');
-        if (entry.state !== undefined) top.append(stateMark(entry.state, 'small', entry.kind || entry.state));
-        if (entry.harness) {
-          const pill = el('span', 'harness', entry.harness);
-          pill.style.setProperty('--hue', harnessColour(entry.harness));
-          top.append(pill);
-        }
-        top.append(el('span', 'label', entry.label));
-        if (entry.when) top.append(el('span', 'when', entry.when));
-        if (entry.num) top.append(el('span', 'numchip', entry.num));
-        row.append(top, el('div', 'detail', entry.detail || ''));
+      // A terminal or a past session is one line in four columns, so every row lines up: its mark, what
+      // it is about, its harness, and then its key if it is open or how long ago it was used if it is
+      // not. Its folder and its summary show under the list while the row is selected.
+      const found = Boolean(entry.when || entry.state !== undefined);
+      const row = el('div', 'item' + (found ? ' found' : ''));
+      if (found) {
+        const mark = entry.state !== undefined ? stateMark(entry.state, 'small', entry.kind || entry.state) : el('span');
+        const pill = el('span', 'harness', entry.harness || '');
+        pill.style.setProperty('--hue', harnessColour(entry.harness || ''));
+        row.append(mark, el('span', 'label', entry.label), pill, entry.num ? el('span', 'numchip', entry.num) : el('span', 'when', entry.when));
       } else {
         row.append(el('span', 'label', entry.label), el('span', 'detail', entry.detail || ''));
         if (entry.kbd) row.append(el('kbd', null, entry.kbd));
@@ -280,11 +274,13 @@ class KeyList {
       this.listEl.append(row);
     }
     if (this.message) this.listEl.append(el('div', 'error', this.message));
+    this.onSelect?.(this.items[this.selected] || null);
   }
 
   highlight() {
     this.listEl.querySelectorAll('.item').forEach((row, i) => row.classList.toggle('selected', i === this.selected));
     this.listEl.querySelectorAll('.item')[this.selected]?.scrollIntoView({ block: 'nearest' });
+    this.onSelect?.(this.items[this.selected] || null); // a list can show more about the selected item elsewhere
   }
 
   showMessage(text) {
@@ -731,8 +727,8 @@ function buildSearchEntries(query) {
         state: stateOf(p),
         kind: markKind(p),
         harness: p.harnessName || baseName(p.cwd),
-        detail: tildePath(p.cwd),
-        title: p.cwd,
+        path: tildePath(p.cwd),
+        summary: cvs[p.sessionId]?.summary || '',
         run: () => {
           searchDialog.close();
           if (view === 'stack') showGrid();
@@ -756,11 +752,8 @@ function buildSearchEntries(query) {
     label: displayTitle(s),
     harness: harnessLabelFor(s.cwd),
     when: timeAgo(s.updated),
-    detail:
-      (cvs[s.id]?.summary ? `${cvs[s.id].summary}  ·  ` : '') +
-      tildePath(s.cwd) +
-      (s.folderExists ? '' : '  (folder no longer exists)'),
-    title: cvs[s.id]?.cv || `${s.cwd}\nSession ${s.id}`,
+    path: tildePath(s.cwd) + (s.folderExists ? '' : '  (folder no longer exists)'),
+    summary: cvs[s.id]?.summary || '',
     run: () => resumeSession(s),
   })));
 }
@@ -800,6 +793,15 @@ function actionEntries(words) {
 }
 
 const searchList = new KeyList(searchInput, document.getElementById('search-list'), buildSearchEntries);
+// Under the list: the folder of the selected terminal or session, and its summary if it has one. The
+// space is always there, so the window does not change size as the selection moves.
+const searchDetail = document.getElementById('search-detail');
+searchList.onSelect = (entry) => {
+  searchDetail.replaceChildren();
+  if (!entry?.path) return;
+  if (entry.summary) searchDetail.append(el('div', 'find-summary', entry.summary));
+  searchDetail.append(el('div', 'find-path', entry.path));
+};
 searchInput.addEventListener('keydown', (e) => {
   if (searchList.handleKey(e)) e.preventDefault();
 });
@@ -3549,7 +3551,11 @@ function displayTitle(s) {
   if (s.aiTitle) return s.aiTitle;
   const made = settings.titles?.[s.id]?.title;
   if (made) return made;
-  const words = (s.firstPrompt || s.lastPrompt || s.title || '').split(/\s+/);
+  // A file mentioned with @ shows as its name, not its whole path.
+  const text = (s.firstPrompt || s.lastPrompt || s.title || '')
+    .replace(/@"([^"]*)"/g, (_m, file) => baseName(file))
+    .replace(/@(\S*\/)(\S+)/g, '$2');
+  const words = text.split(/\s+/);
   return words.slice(0, 8).join(' ') + (words.length > 8 ? '…' : '');
 }
 

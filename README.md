@@ -251,7 +251,7 @@ Drop files onto a terminal to add their paths to what you are typing, the same a
 
 ## Finding a terminal or resuming a past session
 
-⌘K lists your open terminals first, searchable by what they are about, their harness, their folder or their number. Each row starts with the terminal's mark and its harness, and ends with its key. Choosing one takes you to it. Typing a number puts that terminal first, so "12" and Enter goes to terminal 12. When you type, the list also finds the app's own actions, such as "Show or hide the Sessions list", each with its shortcut. Below them it lists every Claude Code session saved on this computer, newest first. Type to search by title, message or folder. Press Enter to resume the session in a panel. This runs `claude --resume` in that session's folder.
+⌘K lists your open terminals first, searchable by what they are about, their harness, their folder or their number. Every row is one line in the same four columns: its mark, what it is about, its harness, and then its key if it is open or how long ago it was used if it is not. The folder of the selected row, and its summary if it has one, show under the list. Choosing one takes you to it. Typing a number puts that terminal first, so "12" and Enter goes to terminal 12. When you type, the list also finds the app's own actions, such as "Show or hide the Sessions list", each with its shortcut. Below them it lists every Claude Code session saved on this computer, newest first. Type to search by title, message or folder. Press Enter to resume the session in a panel. This runs `claude --resume` in that session's folder.
 
 ## Stack view
 
