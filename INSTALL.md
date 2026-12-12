@@ -120,7 +120,8 @@ Pressing ⌘R afterwards brings the terminals back. Keep the downloaded folder w
 | --- | --- |
 | `npm install` fails with `gyp` or compiler errors | The command line tools are missing or broken. Run `xcode-select --install`, then `npm install` again. |
 | The build fails at signing with `errSecInternalComponent` | The keychain is locked, or the "Always Allow" window was missed. Ask the user to unlock their keychain or run the build again and answer the window. |
-| The build fails at signing with a timestamp or network error | Apple's timestamp server did not answer. Wait a minute and run `npm run install-app` again. |
+| The build fails at signing with a timestamp or network error | This only happens with a signing certificate the user chose themselves, because only that kind asks Apple's server for a timestamp. Apple's server did not answer. Wait a minute and run `npm run install-app` again. |
+| The Update button stops with `command not found: npm` | The app could not find Node. Run `zsh -l -i -c 'npm -v'` to check that it prints a version number. If it does not, install Node from nodejs.org. Versions of the app up to 0.13.0 only read `~/.zprofile`, so on those versions run the manual update once: quit the app, then run `git pull && npm install && npm run install-app` in the folder it was downloaded to. |
 | `create-cert` says the certificate is not ready for signing | The trust step was cancelled. Run `npm run create-cert` again. |
 | The app opens but terminals show `command not found: claude` | Claude Code is not on the login shell's PATH. Run `zsh -l -i -c 'command -v claude'` to check. You can also set the full path to `claude` in the app's Settings, under "Command used to start Claude". |
 | Signing still fails | Skip the certificate. Remove it in Keychain Access if needed, then run `npm run install-app`. The app gets a basic signature instead. |

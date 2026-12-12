@@ -1118,16 +1118,33 @@ async function checkForUpdate() {
 
 ipcMain.handle('update:check', () => checkForUpdate());
 
-// Runs a step in the user's login shell so git, node and npm are found as they are in Terminal.
+// Runs a step in the same kind of shell as a Terminal window, so git, node and npm are found as they are
+// there. The shell reads the user's start-up files, including the one that only a typed-in shell reads
+// (~/.zshrc for zsh). Many people set Node up in that file, with fnm or nvm, and without it the step
+// stops with "command not found: npm". The shell is given nothing to read, so a start-up file that
+// asks a question gets no answer and carries on, instead of waiting for ever.
 // The update button shows the short label with a spinner, and the detail when you hover over it.
 function runStep(label, detail, command, extraEnv = {}) {
   send('update:progress', { label, detail, busy: true });
   return new Promise((resolve, reject) => {
-    const child = spawn(userShell, ['-l', '-c', command], { cwd: sourceDir, env: { ...cleanEnv(), ...extraEnv } });
+    const child = spawn(userShell, ['-l', '-i', '-c', command], {
+      cwd: sourceDir,
+      env: { ...cleanEnv(), ...extraEnv },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     let output = '';
     child.stdout.on('data', (d) => (output += d));
     child.stderr.on('data', (d) => (output += d));
-    child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`${label} failed:\n${output.slice(-1500)}`))));
+    child.on('error', (err) => reject(new Error(`${label} failed:\n${err.message}`)));
+    child.on('close', (code) => {
+      if (code === 0) return resolve();
+      // Say what to do when Node is missing, because the shell's own message does not.
+      const noNode = /(command not found|not found):? ?(npm|node|npx)\b|\b(npm|node|npx): (command )?not found/i.test(output);
+      const help = noNode
+        ? '\n\nThe app could not find Node. Open Terminal and check that "npm -v" prints a version number. If it does not, install Node from nodejs.org, then try the update again.'
+        : '';
+      reject(new Error(`${label} failed:\n${output.slice(-1500)}${help}`));
+    });
   });
 }
 
