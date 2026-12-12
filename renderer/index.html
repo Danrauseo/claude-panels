@@ -47,8 +47,7 @@
       <div id="side-list" class="side-list"></div>
       <div id="side-empty" class="side-empty" hidden>
         <b>No sessions yet</b>
-        <span>Every terminal you open is listed here with what it is doing. When Claude opens other terminals for a piece of work, they are grouped under it as a job.</span>
-      </div>
+              </div>
     </aside>
 
     <div id="work" class="work">
@@ -57,7 +56,6 @@
       <section id="stack" class="stack" hidden>
         <div class="stack-head">
           <span class="stack-title">Open harnesses</span>
-          <span class="hints"><kbd>⌘1</kbd> to <kbd>⌘9</kbd> or click to show one harness &nbsp; <kbd>⌘S</kbd> back to all terminals</span>
         </div>
         <div id="stack-cards" class="stack-cards"></div>
       </section>
@@ -67,7 +65,7 @@
         <div class="peek-bar">
           <span id="peek-label" class="peek-label"></span>
           <button id="peek-open" class="btn">Open as a panel <kbd>⌘B</kbd></button>
-          <button id="peek-hide" class="ibtn" title="Hide (⌘J shows the list)" aria-label="Hide">
+          <button id="peek-hide" class="ibtn" title="Hide it. It keeps working in the background (⌘J shows the list)" aria-label="Hide">
             <svg class="lu" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
           </button>
         </div>
@@ -84,26 +82,18 @@
   <section id="empty" class="empty">
     <div class="empty-inner">
       <h1>No terminals are open</h1>
-      <p>Each terminal runs Claude in one folder. Open one and tell Claude what you need. Claude can open more terminals when the work needs them, and each one is listed under Sessions.</p>
+      <p>Each terminal runs Claude in one folder. Open one and tell Claude what you need.</p>
       <div class="empty-actions">
         <button id="empty-new" class="btn primary">New terminal <kbd>⌘N</kbd></button>
         <button id="empty-restore" class="btn" hidden>Resume the terminals from last time <kbd>⌘R</kbd></button>
         <button id="empty-find" class="btn">Find a past session <kbd>⌘K</kbd></button>
       </div>
-      <div class="shortcuts">
-        <kbd>/</kbd><span>In a new terminal, type / to pick a saved folder</span>
-        <kbd>⌘1 to ⌘9</kbd><span>Go to a terminal by its number</span>
-        <kbd>⌘I</kbd><span>See everything that is waiting for your answer</span>
-        <kbd>⌘J</kbd><span>Show or hide the Sessions list</span>
-        <kbd>⌘/</kbd><span>All shortcuts</span>
-      </div>
     </div>
   </section>
 
   <dialog id="search-dialog" class="palette">
-    <input id="search-input" type="text" placeholder="Find a terminal, a past session or an action. Type a number to go to that terminal." spellcheck="false" autocomplete="off" />
+    <input id="search-input" type="text" placeholder="Find a terminal, a past session or an action" spellcheck="false" autocomplete="off" />
     <div id="search-list" class="list"></div>
-    <div class="hints"><kbd>↑</kbd><kbd>↓</kbd> choose <kbd>↵</kbd> open <kbd>esc</kbd> close</div>
   </dialog>
 
   <!-- Everything that is waiting for your answer, one at a time, with room to read it (⌘I) -->
@@ -145,7 +135,7 @@
           </section>
 
           <section class="settings-page" data-page="tasks">
-            <p class="page-intro">Ask Claude in any terminal to schedule a task. When one is due, Panels reminds you, and it runs only if you accept. This is the only place to edit or delete a task.</p>
+            <p class="page-intro">Ask Claude in any terminal to schedule a task. When one is due, Panels reminds you, and it runs only if you accept.</p>
             <div class="task-list" id="task-list"></div>
           </section>
 
@@ -227,7 +217,6 @@
               <label for="font-size">Text size</label>
               <input id="font-size" type="number" min="9" max="24" />
             </div>
-            <p class="note">Press <kbd>⌘/</kbd> to see every keyboard shortcut.</p>
           </section>
 
           <section class="settings-page" data-page="simple">
@@ -288,7 +277,6 @@
   <dialog id="shortcuts-dialog">
     <div class="shortcuts-head">
       <h2>Keyboard shortcuts</h2>
-      <span class="hints"><kbd>⌘/</kbd> or <kbd>esc</kbd> to close</span>
     </div>
     <div class="shortcut-columns">
       <section>
@@ -359,7 +347,7 @@
         <h3>In a terminal's top bar</h3>
         <div class="shortcut-guide">
           <kbd>⌘5</kbd><span>The terminal's number, which is also the shortcut that goes to it</span>
-          <kbd>Colour</kbd><span>Each harness has its own colour, so you can see which one a terminal is in</span>
+          <kbd>Bar</kbd><span>Each harness has a bar in its own colour before its name, so you can see which one a terminal is in. Hold the mouse over the name to see its folder.</span>
           <kbd>Spinner</kbd><span>Shows how many subagents Claude is running. Hover to see what each one is doing.</span>
           <kbd>Expert</kbd><span>A past session that knows about your task. Click it to tell Claude to use it.</span>
         </div>

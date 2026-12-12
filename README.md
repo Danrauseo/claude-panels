@@ -187,7 +187,7 @@ Claude in one terminal can open a new terminal when part of its work belongs in 
 
 Claude can also open terminals and wait for all of them. It opens each one with `wait` set to true, and then calls `wait_for_report` with their numbers. Each new session hands in its report with the `report_back` tool instead of sending a message, and `wait_for_report` returns all the reports together when every terminal has finished. It also returns if a terminal ends or closes without reporting, or after 30 minutes (Claude can ask for up to two hours), and Claude can call it again to keep waiting. While it waits, a terminal that needs you still shows its approval card, and its row in the Sessions list says **Reported back** once it has handed in its report. In Code Mode, Claude can open the terminals and wait for them from one piece of code.
 
-By default the new session runs in the background, so it does not take a panel. It appears in the Sessions list on the left of the window, under the job it was opened for. Claude can ask for a normal panel instead, when you will want to watch the new session or type into it. A panel opened this way does not change what you are looking at, and a small notice at the top right says which terminal opened it, with a **Go to it** button.
+By default the new session runs in the background, so it does not take a panel. It appears in the Sessions list on the left of the window, under the job it was opened for. Claude can ask for a normal panel instead, when you will want to watch the new session or type into it. A panel opened this way does not change what you are looking at, and a small notice at the top right says which terminal opened it. The new terminal's key on the notice is a button that goes to it.
 
 ## Background sessions
 
@@ -236,15 +236,14 @@ Drop files onto a terminal to add their paths to what you are typing, the same a
 
 ## Finding a terminal or resuming a past session
 
-⌘K lists your open terminals first, searchable by what they are about, their harness, their folder or their number. Each row starts with the terminal's mark, its number and its harness name in that harness's colour, and ends with its state in words. Choosing one takes you to it. Typing a number puts that terminal first, so "12" and Enter goes to terminal 12. When you type, the list also finds the app's own actions, such as "Show or hide the Sessions list", each with its shortcut. Below them it lists every Claude Code session saved on this computer, newest first. Type to search by title, message or folder. Press Enter to resume the session in a panel. This runs `claude --resume` in that session's folder.
+⌘K lists your open terminals first, searchable by what they are about, their harness, their folder or their number. Each row starts with the terminal's mark and its harness, and ends with its key. Choosing one takes you to it. Typing a number puts that terminal first, so "12" and Enter goes to terminal 12. When you type, the list also finds the app's own actions, such as "Show or hide the Sessions list", each with its shortcut. Below them it lists every Claude Code session saved on this computer, newest first. Type to search by title, message or folder. Press Enter to resume the session in a panel. This runs `claude --resume` in that session's folder.
 
 ## Stack view
 
-⌘S shows one card for each harness that has a terminal open. Each card lists up to three of that harness's most recent sessions. A session that is open now has its name in brighter text and its mark, and the line under it says what Claude is doing:
+⌘S shows one card for each harness that has a terminal open. Each card lists up to three of that harness's most recent sessions. A session that is open now has its name in brighter text and its mark. When there is more to say than the mark does, a line under the name says it:
 
 - "Running" and the command or tool Claude is running at that moment
-- "Thinking…" while Claude is writing a reply
-- "Needs you", "Finished" or "Ready" when Claude has stopped, with the same meanings as the marks
+- how many subagents are working
 - any commands Claude left running in the background
 
 Click a card or press ⌘1 to ⌘9 to show only that harness's terminals. Press ⌘S again to show all terminals. Clicking a session that is not open, shown with a faded mark, resumes it.
