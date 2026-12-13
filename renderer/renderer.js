@@ -1701,23 +1701,15 @@ function jobRowContent(node, label) {
     const wrap = el('span', 'btn job-btn' + (progress.ready ? ' ready' : ''), job.wrapping ? 'Wrapping up…' : 'Wrap up');
     wrap.dataset.action = 'wrap';
     wrap.dataset.job = String(job.id);
-    const keep = progress.shared ? ` ${progress.shared === 1 ? 'One session is' : `${progress.shared} sessions are`} also used elsewhere, so ${progress.shared === 1 ? 'it stays' : 'they stay'} open.` : '';
-    wrap.title = (progress.ready ? 'Closes its sessions.' : 'Closes its sessions, even the busy ones.') + ' Conversations are kept.' + keep;
+    wrap.title = 'Shows what the job did, then closes its sessions';
     return wrap;
   };
-  // When the job has finished, the card says what Wrap up does, so nobody has to guess.
-  const closes = n - progress.shared;
+  // When the job has finished, the card says so and shows Wrap up. Wrap up opens the review of the job,
+  // which says what closing it does, so the card does not have to.
   if ((progress.ready || job.wrapping) && !expanded) {
     const done = el('span', 'job-done');
     const text = el('span', 'job-done-text');
-    text.append(
-      el('b', null, job.wrapping ? 'Wrapping up' : 'Finished'),
-      document.createTextNode(
-        closes > 0
-          ? ` Wrap up closes ${closes === 1 ? 'its session' : `its ${closes} sessions`} and keeps ${closes === 1 ? 'its conversation' : 'their conversations'}.`
-          : ' Wrap up takes this job off the list.'
-      )
-    );
+    text.append(el('b', null, job.wrapping ? 'Wrapping up' : 'Finished'));
     done.append(text, wrapButton());
     parts.push(done);
   }
@@ -1934,16 +1926,14 @@ async function wrapUpJob(job, { byClaude = false } = {}) {
   if (job.wrapping) throw new Error('The job is already being wrapped up.');
   const closeOwner = Boolean(job.scheduled) && !byClaude;
   const progress = jobProgress(job, closeOwner);
-  if (!progress.ready) {
-    const words = `sessions that are still working or waiting for the user`;
-    if (byClaude) throw new Error(`Not wrapped up, because "${job.title}" has ${words}. Wait until they have finished.`);
-    const yes = await askConfirm({
-      title: `Wrap up "${job.title}" now?`,
-      text: `It has ${words}. Those sessions will stop, but their conversations are kept.`,
-      ok: 'Wrap up anyway',
-      danger: true,
-    });
-    if (!yes) return { title: job.title, closed: 0, kept: [] };
+  if (byClaude) {
+    if (!progress.ready) {
+      throw new Error(`Not wrapped up, because "${job.title}" has sessions that are still working or waiting for the user. Wait until they have finished.`);
+    }
+  } else {
+    // You see what the job did before its sessions close, and wrap it up from there.
+    const yes = await reviewJob(job);
+    if (!yes || !jobs.has(job.id) || job.wrapping) return { title: job.title, closed: 0, kept: [] };
   }
   job.wrapping = true;
   toggleSidebar(true);
@@ -1982,6 +1972,144 @@ async function wrapUpJob(job, { byClaude = false } = {}) {
   const keptText = kept.map((k) => ` Kept ⌘${k.number} open because ${k.reason}.`).join('');
   showNotice(`Wrapped up "${job.title}"`, `Closed ${closed} session${closed === 1 ? '' : 's'}. Their conversations are kept, so ⌘K can find and resume them.${keptText}`);
   return { title: job.title, closed, kept };
+}
+
+// ---------- Reviewing a job before Wrap up ----------
+
+// Wrap up opens this first. It shows the whole job in one place: for each terminal, what Claude said it
+// finished, and what the saved session shows it changed. The first is Claude's own account, from the
+// result it handed in, its report, or the last thing it said. The second is the app's record, so it is
+// there whether or not Claude handed in a result. Wrap up is the button at the bottom.
+const jobDialog = document.getElementById('job-dialog');
+const jobReview = { job: null, sig: '', done: null };
+
+function reviewJob(job) {
+  jobReview.done?.(false);
+  jobReview.job = job;
+  jobReview.sig = '';
+  return new Promise((resolve) => {
+    jobReview.done = resolve;
+    if (!jobDialog.open) jobDialog.showModal();
+    drawJobReview();
+    jobDialog.querySelector('.job-foot .btn.primary')?.focus();
+  });
+}
+
+function closeJobReview(answer) {
+  const done = jobReview.done;
+  jobReview.done = null;
+  jobReview.job = null;
+  jobReview.sig = '';
+  if (jobDialog.open) jobDialog.close();
+  done?.(answer);
+}
+
+jobDialog.addEventListener('close', () => closeJobReview(false));
+jobDialog.addEventListener('click', (e) => {
+  if (e.target === jobDialog) closeJobReview(false);
+});
+
+// The job's owner, then its other terminals in the order they joined.
+function jobReviewPanels(job) {
+  const owner = panels.find((p) => p.number === job.owner && p.cwd);
+  return [...(owner ? [owner] : []), ...jobMembers(job)];
+}
+
+// The files the saved session shows a terminal changed, leaving out the ones its result already lists.
+function changedFiles(p) {
+  const listed = new Set((p.result?.made || []).filter((m) => m.path).map((m) => fullPath(p, m.path)));
+  return (p.activity?.changed || []).filter((f) => !listed.has(f));
+}
+
+function jobPart(job, p, stays) {
+  const box = el('section', 'job-part');
+  const head = el('div', 'job-part-head');
+  const key = el('button', 'numchip key-btn', numLabel(p.number));
+  key.type = 'button';
+  key.title = `Go to terminal ${p.number}`;
+  key.setAttribute('aria-label', key.title);
+  key.addEventListener('click', () => {
+    closeJobReview(false);
+    showPanel(p);
+  });
+  head.append(markEl(p), harnessPill(p.harnessName || baseName(p.cwd || '')), el('span', 'review-about', p.about || p.title || ''), key);
+  box.append(head);
+
+  // What Claude said: its result, or the report it handed in, or the last thing it said.
+  if (p.result) {
+    box.append(el('div', 'job-part-title', p.result.title));
+    resultParts(box, p.result, p);
+  } else if (p.report?.text) {
+    box.append(richText(p.report.text));
+  } else if (p.activity?.line) {
+    box.append(el('div', 'result-line', p.activity.line));
+  }
+
+  // What the saved session shows.
+  const changed = changedFiles(p);
+  if (changed.length) {
+    box.append(el('div', 'review-label', p.result?.made.length ? 'Also changed' : 'Changed'));
+    for (const file of changed) {
+      const folder = file.slice(0, file.lastIndexOf('/'));
+      box.append(madeRow(p, { name: baseName(file), note: folder === p.cwd ? '' : tildePath(folder), path: file }));
+    }
+  }
+  const did = (p.activity?.tools || []).filter((t) => t.label !== 'Files');
+  if (did.length) box.append(el('div', 'job-part-did', did.map((t) => `${t.label}: ${t.detail.charAt(0).toLowerCase()}${t.detail.slice(1)}`).join('. ') + '.'));
+  if (stays) box.append(el('div', 'job-part-did', stays));
+  return box;
+}
+
+function drawJobReview() {
+  const job = jobReview.job;
+  if (!job || !jobDialog.open) return;
+  // The job can end while its review is open, for example when Claude wraps it up.
+  if (!jobs.has(job.id) || job.wrapping) return closeJobReview(false);
+  const closeOwner = Boolean(job.scheduled);
+  const progress = jobProgress(job, closeOwner);
+  const list = jobReviewPanels(job);
+  const shared = sharedMembers(job);
+  const closes = progress.members.length - progress.shared + (closeOwner ? 1 : 0);
+
+  const sig = [job.title, progress.text, progress.busy, closes]
+    .concat(list.map((p) => [p.number, stateOf(p), markKind(p), p.result?.id || '', p.report?.at || '', p.activity?.line || '', (p.activity?.changed || []).length, (p.activity?.tools || []).map((t) => t.detail).join('~'), shared.includes(p)].join(':')))
+    .join('|');
+  if (sig === jobReview.sig) return;
+  jobReview.sig = sig;
+
+  const head = el('div', 'ask-head review-head');
+  const state = progress.asking ? 'asking' : progress.working ? 'working' : 'done';
+  head.append(stateMark(state, '', state === 'asking' ? 'approve' : state), el('span', 'job-review-title', job.title), el('span', 'review-about', progress.text));
+
+  const body = el('div', 'review-body');
+  for (const p of list) {
+    const other = jobsWith(p.number).find((o) => o !== job);
+    const stays = !shared.includes(p)
+      ? ''
+      : other
+        ? `Stays open, because "${other.title}" also uses it.`
+        : 'Stays open, because this job only asked it something.';
+    body.append(jobPart(job, p, stays));
+  }
+
+  const foot = el('div', 'review-choices job-foot');
+  const wrap = el('button', 'btn primary' + (progress.busy ? ' danger' : ''), progress.busy ? 'Wrap up anyway' : 'Wrap up');
+  wrap.addEventListener('click', () => closeJobReview(true));
+  const later = el('button', 'btn', 'Not yet');
+  later.addEventListener('click', () => closeJobReview(false));
+  const one = closes === 1;
+  const note = progress.busy
+    ? `${progress.busy === 1 ? 'One session is' : `${progress.busy} sessions are`} still working or waiting for you. Wrapping up stops ${progress.busy === 1 ? 'it' : 'them'}.`
+    : closes > 0
+      ? `Closes ${one ? 'one session' : `${closes} sessions`}. ${one ? 'Its conversation is' : 'Their conversations are'} kept.`
+      : 'Takes this job off the list.';
+  foot.append(wrap, later, el('span', 'job-foot-note', note));
+
+  const top = jobDialog.querySelector('.review-body')?.scrollTop || 0;
+  const hadFocus = jobDialog.contains(document.activeElement) && document.activeElement.classList.contains('primary');
+  jobDialog.replaceChildren(head, body, foot);
+  body.scrollTop = top;
+  if (hadFocus) wrap.focus();
 }
 
 // ---------- Stack view (⌘S) ----------
@@ -2818,10 +2946,14 @@ function answerResult(item, how) {
   afterAnswer();
 }
 
-// Opens something a result lists. A path that does not start at the top is taken from the terminal's folder.
-function openMade(item, m) {
-  const cwd = item.panel.cwd || '';
-  const target = m.url || (/^(\/|~|file:)/.test(m.path) ? m.path : `${cwd}/${m.path}`);
+// A path from a result, in full. One that does not start at the top is taken from the terminal's folder.
+function fullPath(panel, file) {
+  return /^(\/|~|file:)/.test(file) ? file : `${panel.cwd || ''}/${file}`;
+}
+
+// Opens something a result lists, or a file a terminal changed.
+function openMade(panel, m) {
+  const target = m.url || fullPath(panel, m.path);
   api.openFile(target).then((problem) => {
     if (problem) showNotice('Could not open it', tildePath(String(problem).replace(/^Not found: /, '')) + ' was not found.', 6000);
   });
@@ -2945,6 +3077,7 @@ function scanApprovals() {
   }
   drawDock();
   drawReview();
+  drawJobReview();
   drawStatusLine();
 }
 
@@ -3252,6 +3385,36 @@ function richText(text) {
   return box;
 }
 
+// One thing a terminal made or changed: its name, a few words about it, and a button that opens it.
+function madeRow(panel, m) {
+  const row = el('div', 'result-row');
+  row.append(el('span', 'result-name', m.name));
+  if (m.note) row.append(el('span', 'result-note', m.note));
+  if (m.path || m.url) {
+    const open = el('button', 'btn', 'Open');
+    open.type = 'button';
+    open.title = m.url || tildePath(m.path);
+    open.addEventListener('click', () => openMade(panel, m));
+    row.append(open);
+  }
+  return row;
+}
+
+// What a result lists under its title: what was made, what was checked and what was not done.
+function resultParts(box, r, panel) {
+  if (r.made.length) {
+    box.append(el('div', 'review-label', 'Made'));
+    for (const m of r.made) box.append(madeRow(panel, m));
+  }
+  const list = (label, lines) => {
+    if (!lines.length) return;
+    box.append(el('div', 'review-label', label));
+    for (const line of lines) box.append(el('div', 'result-line', line));
+  };
+  list('Checked', r.checked);
+  list('Not done', r.notDone);
+}
+
 // The whole of what is being asked, with a layout for each kind: a question or draft to read, a command,
 // a change to a file, another tool, or a request to use a session.
 function reviewBody(item) {
@@ -3269,31 +3432,8 @@ function reviewBody(item) {
     return box;
   }
   if (item.kind === 'result') {
-    const r = item.result;
-    box.append(el('h3', 'review-title', r.title));
-    if (r.made.length) {
-      box.append(el('div', 'review-label', 'Made'));
-      for (const m of r.made) {
-        const row = el('div', 'result-row');
-        row.append(el('span', 'result-name', m.name));
-        if (m.note) row.append(el('span', 'result-note', m.note));
-        if (m.path || m.url) {
-          const open = el('button', 'btn', 'Open');
-          open.type = 'button';
-          open.title = m.url || tildePath(m.path);
-          open.addEventListener('click', () => openMade(item, m));
-          row.append(open);
-        }
-        box.append(row);
-      }
-    }
-    const list = (label, lines) => {
-      if (!lines.length) return;
-      box.append(el('div', 'review-label', label));
-      for (const line of lines) box.append(el('div', 'result-line', line));
-    };
-    list('Checked', r.checked);
-    list('Not done', r.notDone);
+    box.append(el('h3', 'review-title', item.result.title));
+    resultParts(box, item.result, item.panel);
     return box;
   }
   if (item.kind === 'draft') {
