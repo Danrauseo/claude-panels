@@ -184,12 +184,15 @@ Anything that is waiting for your answer shows in two places.
 
 - **A question.** The whole text Claude wrote, set out as paragraphs, with each choice and its description.
 - **A draft.** Something Claude wrote that will go out in your name, such as an email, a message or a commit message. Its details, such as To and Subject, and its whole text are in boxes you can type in, so you can change the wording before you approve it. Below are the draft's own buttons, such as Send, and a box where you can say what Claude should change instead.
+- **A result.** What a terminal finished: one sentence that says what is now true, each thing it made with a button that opens it, what it checked, and what it did not do. It comes after the requests, because nothing is waiting on it.
 - **A command.** What it is for, and the whole command.
 - **A change to a file.** The file, the lines that go and the lines that come.
 - **Another tool.** The tool's name and what it was given.
 - **A request to use a session in a closed job.** Which terminal is asking and what happens if you allow it.
 
 A draft reaches the app in a different way from the rest. Claude shows it with the app's own `show_draft` tool, which hands over the exact text and waits for your answer. Claude is then told which button you pressed, and it gets your version if you changed anything. If you say what to change, Claude gets your words and shows you a new draft. A draft goes away if you press Esc in its terminal, because Claude is then no longer waiting for it.
+
+A result reaches the app in the same way, through the app's `show_result` tool, which Claude calls when it finishes a piece of work that made, changed or sent something. It does not wait for you, and it is not counted in what needs you. Its card carries the mark for finished. Press **Looks right** to put it away, or type what is missing and press Return, which sends your words to that terminal as your next message. A result also goes away by itself when you carry on in its terminal. A terminal that another terminal opened keeps its result without showing a card, because it reports to the terminal that opened it.
 
 For everything else, the app reads the details from the saved session, which Claude Code writes before it asks you. If the app cannot match the request on screen to the saved session for certain, the card and the window show only what the terminal shows.
 

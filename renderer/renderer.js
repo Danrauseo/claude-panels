@@ -2742,6 +2742,91 @@ function attentionItems() {
   return items.sort((a, b) => a.since - b.since);
 }
 
+// ---------- Results ----------
+
+// A result is what Claude hands over when it finishes a piece of work: what is now true, what it made,
+// what it checked and what it did not do. Claude shows it with the panels show_result tool. It does not
+// wait for an answer, because the work is finished, so it is not counted as something that needs you. It
+// shows as a card and in the larger window, after the requests, until you say it looks right, say what
+// is missing, or carry on in that terminal.
+const results = []; // on show, oldest first, one for each terminal at most
+
+function resultRequest({ from, result }) {
+  const panel = panels.find((p) => p.number === Number(from));
+  if (!panel) return { error: 'Only a terminal that is open in Claude Panels can show a result.' };
+  if (!result?.title) return { error: 'A result needs a title.' };
+  const old = results.findIndex((r) => r.panel === panel);
+  if (old >= 0) results.splice(old, 1);
+  const r = {
+    id: Math.random().toString(36).slice(2),
+    at: Date.now(),
+    panel,
+    title: result.title,
+    made: Array.isArray(result.made) ? result.made : [],
+    checked: Array.isArray(result.checked) ? result.checked : [],
+    notDone: Array.isArray(result.notDone) ? result.notDone : [],
+    // A terminal that another terminal opened reports to that terminal, so its result is kept but not shown.
+    quiet: Boolean(panel.openedBy),
+    turn: 0, // 0 until its terminal is seen working, 1 while it works, 2 once it has then stopped
+  };
+  results.push(r);
+  panel.result = r;
+  drawDock();
+  drawReview();
+  return { quiet: r.quiet };
+}
+
+// Runs once a second with the scan for prompts. A result goes away when its terminal closes, and when
+// its terminal starts working again after it stopped, because you have then carried on with it.
+function sweepResults() {
+  for (const r of [...results]) {
+    const p = r.panel;
+    const working = p.lightState === 'working';
+    let gone = !panels.includes(p) || !p.running;
+    if (r.turn === 0 && working) r.turn = 1;
+    else if (r.turn === 1 && !working) r.turn = 2;
+    else if (r.turn === 2 && working) gone = true;
+    if (gone) results.splice(results.indexOf(r), 1);
+  }
+}
+
+function resultItems() {
+  return results.filter((r) => !r.quiet).map((r) => ({ id: 's' + r.id, kind: 'result', panel: r.panel, result: r, since: r.at }));
+}
+
+// Everything the card and the larger window show: what needs you first, then what has finished.
+function reviewItems() {
+  return [...attentionItems(), ...resultItems()];
+}
+
+// What you type about a result goes to its terminal as your next message to Claude.
+function sendToTerminal(p, text) {
+  if (!p.running || p.ptyId === null) return;
+  api.write(p.ptyId, text.replace(/\s+/g, ' ').trim());
+  setTimeout(() => p.running && api.write(p.ptyId, '\r'), 150);
+}
+
+// how: 'ok' when it looks right, or { say } with what is missing.
+function answerResult(item, how) {
+  const r = item.result;
+  const say = typeof how === 'object' ? String(how.say || '').trim() : '';
+  if (typeof how === 'object' && !say) return;
+  const i = results.indexOf(r);
+  if (i >= 0) results.splice(i, 1);
+  if (say) sendToTerminal(r.panel, say);
+  else r.ok = true;
+  afterAnswer();
+}
+
+// Opens something a result lists. A path that does not start at the top is taken from the terminal's folder.
+function openMade(item, m) {
+  const cwd = item.panel.cwd || '';
+  const target = m.url || (/^(\/|~|file:)/.test(m.path) ? m.path : `${cwd}/${m.path}`);
+  api.openFile(target).then((problem) => {
+    if (problem) showNotice('Could not open it', tildePath(String(problem).replace(/^Not found: /, '')) + ' was not found.', 6000);
+  });
+}
+
 // ---------- Drafts ----------
 
 // A draft is something Claude wrote that will go out in your name, such as an email or a commit message.
@@ -2849,6 +2934,7 @@ function answerDraft(item, how) {
 
 function scanApprovals() {
   sweepDrafts();
+  sweepResults();
   for (const p of panels) {
     const prompt = readApproval(p);
     if (prompt?.key !== p.prompt?.key) p.promptSince = Date.now();
@@ -2866,6 +2952,7 @@ function scanApprovals() {
 function itemWords(item) {
   if (item.kind === 'access') return `wants to ${item.request.tool === 'SendMessage' ? 'message' : 'read'} a session`;
   if (item.kind === 'draft') return 'has a draft for you';
+  if (item.kind === 'result') return 'has finished';
   if (!item.prompt.permission) return 'is asking you';
   const kind = item.call?.kind;
   return kind === 'command' ? 'wants to run a command' : kind === 'file' ? 'wants to change a file' : 'needs your approval';
@@ -2878,10 +2965,15 @@ function itemHead(item) {
   const p = item.panel;
   const head = el('div', 'ask-head');
   const label = p.harnessName || baseName(p.cwd || '');
-  const mark = stateMark('asking', '', itemKind(item));
+  const mark = itemMark(item);
   mark.title = `${label} ${itemWords(item)}`;
   head.append(mark, harnessPill(label), el('span', 'ask-words', item.kind === 'access' ? itemWords(item) : ''));
   return head;
+}
+
+// A result shows the mark for finished. Everything else shows the mark for what it needs from you.
+function itemMark(item) {
+  return item.kind === 'result' ? stateMark('done') : stateMark('asking', '', itemKind(item));
 }
 
 // A question shows the question mark. Anything that waits for your approval shows the two bars.
@@ -2907,6 +2999,7 @@ function goKey(item) {
 function itemLine(item) {
   if (item.kind === 'access') return `${itemWords(item)}: ${item.request.target.title || item.request.target.name}`;
   if (item.kind === 'draft') return item.draft.title;
+  if (item.kind === 'result') return item.result.title;
   const call = item.call;
   if (call?.kind === 'question') return call.header || PanelsPrompt.splitQuestion(call.question).title || item.prompt.question;
   if (call?.kind === 'command') return call.description || call.command;
@@ -2956,6 +3049,28 @@ function choiceButtons(item, full) {
     box.append(allow, deny);
     return box;
   }
+  if (item.kind === 'result') {
+    const ok = el('button', 'btn primary');
+    if (full) ok.append(el('kbd', null, '1'), 'Looks right');
+    else ok.textContent = 'Looks right';
+    ok.addEventListener('click', () => answerResult(item, 'ok'));
+    box.append(ok);
+    if (full) {
+      const say = el('input', 'draft-say');
+      say.type = 'text';
+      say.placeholder = 'Say what is missing';
+      say.title = `Press Return to send this to Claude in terminal ${item.panel.number}`;
+      say.setAttribute('aria-label', 'Say what is missing');
+      say.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.isComposing) return;
+        // Without this the same press of Return also reaches the terminal that gets the focus next.
+        e.preventDefault();
+        answerResult(item, { say: say.value });
+      });
+      box.append(say);
+    }
+    return box;
+  }
   if (item.kind === 'draft') {
     const d = item.draft;
     const button = (how, label, key) => {
@@ -2975,7 +3090,10 @@ function choiceButtons(item, full) {
       say.title = 'Press Return to send this to Claude';
       say.setAttribute('aria-label', 'Say what to change');
       say.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !e.isComposing) answerDraft(item, { say: say.value });
+        if (e.key !== 'Enter' || e.isComposing) return;
+        // Without this the same press of Return also reaches the terminal that gets the focus next.
+        e.preventDefault();
+        answerDraft(item, { say: say.value });
       });
       box.append(say);
     }
@@ -3024,6 +3142,14 @@ function itemSummary(item) {
     box.append(el('div', 'ask-title', `${r.target.title || r.target.name}`), el('div', 'ask-text', `It is part of "${item.job.title}", a job that is closed to other terminals.`));
     return box;
   }
+  if (item.kind === 'result') {
+    // The card shows what is now true, the names of what was made, and the first thing that is not done.
+    const r = item.result;
+    box.append(el('div', 'ask-title', r.title));
+    if (r.made.length) box.append(el('div', 'ask-text', r.made.map((m) => m.name).join(', ')));
+    if (r.notDone.length) box.append(el('div', 'ask-text', `Not done: ${r.notDone[0]}`));
+    return box;
+  }
   if (item.kind === 'draft') {
     // The card shows the start of the draft. The larger window shows all of it, and lets you change it.
     box.append(el('div', 'ask-title', item.draft.title), el('div', 'ask-text', item.draft.now.text.replace(/\s+/g, ' ')));
@@ -3053,7 +3179,9 @@ function itemSummary(item) {
 function drawDock() {
   const seen = (p) => visiblePanels().includes(p) || p === peeked;
   const useBody = view !== 'grid' || !focused || !seen(focused);
-  const items = reviewDialog.open ? [] : attentionItems().filter((i) => !(i.kind === 'prompt' && i.panel === focused && !useBody));
+  // A prompt or a result from the terminal you are using is already in front of you, so it gets no card.
+  const own = (i) => (i.kind === 'prompt' || i.kind === 'result') && i.panel === focused && !useBody;
+  const items = reviewDialog.open ? [] : reviewItems().filter((i) => !own(i));
   if (!items.length) {
     dock.remove();
     attention.sig = '';
@@ -3066,7 +3194,7 @@ function drawDock() {
   if (sig === attention.sig && dock.parentNode === host) return;
   attention.sig = sig;
 
-  const card = el('div', 'ask-card' + (front.kind === 'access' ? ' access' : ''));
+  const card = el('div', 'ask-card' + (front.kind === 'access' ? ' access' : front.kind === 'result' ? ' result' : ''));
   const head = itemHead(front);
   const expand = el('button', 'head-btn');
   expand.innerHTML = ICON.fill;
@@ -3083,7 +3211,7 @@ function drawDock() {
     const row = el('button', 'ask-row');
     row.type = 'button';
     const p = item.panel;
-    row.append(stateMark('asking', '', itemKind(item)), harnessPill(p.harnessName || baseName(p.cwd || '')), el('span', 'ask-row-text', itemLine(item)), el('span', 'numchip', numLabel(p.number)));
+    row.append(itemMark(item), harnessPill(p.harnessName || baseName(p.cwd || '')), el('span', 'ask-row-text', itemLine(item)), el('span', 'numchip', numLabel(p.number)));
     row.addEventListener('click', () => {
       attention.front = item.id;
       drawDock();
@@ -3138,6 +3266,34 @@ function reviewBody(item) {
           (r.tool === 'SendMessage' ? 'If you allow it, the session also joins the job of the terminal that asked.' : 'Reading does not interrupt or change the session.')
       )
     );
+    return box;
+  }
+  if (item.kind === 'result') {
+    const r = item.result;
+    box.append(el('h3', 'review-title', r.title));
+    if (r.made.length) {
+      box.append(el('div', 'review-label', 'Made'));
+      for (const m of r.made) {
+        const row = el('div', 'result-row');
+        row.append(el('span', 'result-name', m.name));
+        if (m.note) row.append(el('span', 'result-note', m.note));
+        if (m.path || m.url) {
+          const open = el('button', 'btn', 'Open');
+          open.type = 'button';
+          open.title = m.url || tildePath(m.path);
+          open.addEventListener('click', () => openMade(item, m));
+          row.append(open);
+        }
+        box.append(row);
+      }
+    }
+    const list = (label, lines) => {
+      if (!lines.length) return;
+      box.append(el('div', 'review-label', label));
+      for (const line of lines) box.append(el('div', 'result-line', line));
+    };
+    list('Checked', r.checked);
+    list('Not done', r.notDone);
     return box;
   }
   if (item.kind === 'draft') {
@@ -3218,7 +3374,7 @@ function reviewBody(item) {
 
 function drawReview() {
   if (!reviewDialog.open) return;
-  const items = attentionItems();
+  const items = reviewItems();
   if (!items.length) {
     reviewDialog.close();
     return;
@@ -3262,7 +3418,7 @@ function drawReview() {
 }
 
 function stepReview(by) {
-  const items = attentionItems();
+  const items = reviewItems();
   if (items.length < 2) return;
   review.index = (review.index + by + items.length) % items.length;
   review.id = items[review.index].id;
@@ -3272,7 +3428,7 @@ function stepReview(by) {
 // ⌘I, the count at the bottom of the window, and the button on a card all open it.
 function openReview(id) {
   if (reviewDialog.open && typeof id !== 'string') return reviewDialog.close();
-  const items = attentionItems();
+  const items = reviewItems();
   if (!items.length) {
     showNotice('Nothing needs you', 'When a terminal stops to ask for your approval or asks you a question, it shows here.', 2500);
     return;
@@ -3302,7 +3458,14 @@ reviewDialog.addEventListener('keydown', (e) => {
     e.preventDefault();
     stepReview(e.key === 'ArrowLeft' ? -1 : 1);
   } else if (/^[1-9]$/.test(e.key)) {
-    const item = attentionItems().find((i) => i.id === review.id);
+    const item = reviewItems().find((i) => i.id === review.id);
+    if (item?.kind === 'result') {
+      if (e.key === '1') {
+        e.preventDefault();
+        answerResult(item, 'ok');
+      }
+      return;
+    }
     if (item?.kind === 'draft') {
       if (e.key === '1' || (e.key === '2' && item.draft.other)) {
         e.preventDefault();
@@ -3646,6 +3809,7 @@ api.onAppRequest(async (id, kind, payload) => {
     else if (kind === 'reports') api.appResult(id, await waitForReports(payload));
     else if (kind === 'schedule-confirm') api.appResult(id, await confirmSchedule(payload));
     else if (kind === 'draft') api.appResult(id, await draftRequest(payload));
+    else if (kind === 'result') api.appResult(id, resultRequest(payload));
     else if (kind === 'draft-drop') {
       const d = drafts.find((x) => x.id === payload.id && x.panel.number === Number(payload.from));
       if (d) dropDraft(d);

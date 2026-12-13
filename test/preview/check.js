@@ -89,9 +89,12 @@ const root = path.resolve(__dirname, '../..');
   draft = showDraft('d2');
   await tab.waitForTimeout(300);
   await tab.locator('.dock .head-btn').click();
+  const writesBefore = await tab.evaluate(() => fake.writes.length);
   await tab.locator('#review-dialog .draft-say').fill('Make it shorter');
   await tab.locator('#review-dialog .draft-say').press('Enter');
   answer = (await draft).answer;
+  await tab.waitForTimeout(300);
+  say('that press of Return does not reach any terminal', await tab.evaluate((n) => fake.writes.length - n, writesBefore) === 0);
   say('saying what to change goes back to Claude in the user\'s words', answer?.say === 'Make it shorter' && answer.changed === false && !answer.action, JSON.stringify(answer));
 
   draft = showDraft('d3');
@@ -117,6 +120,64 @@ const root = path.resolve(__dirname, '../..');
   await tab.evaluate(() => (fake.activity.s3 = {}));
   await tab.waitForTimeout(9500);
   say('a draft goes away when its terminal stops without an answer', await tab.evaluate(() => drafts.length) === 0 && await tab.locator('.dock').count() === 0);
+
+  // A terminal shows what it finished with the show_result tool. The tool does not wait.
+  const who = await tab.evaluate(() => {
+    const own = panels.find((p) => p.running && !p.openedBy && p !== focused);
+    const opened = panels.find((p) => p.running && p.openedBy);
+    return { own: own.number, cwd: own.cwd, pty: own.ptyId, session: own.sessionId, opened: opened ? opened.number : null };
+  });
+  const showResult = (id, from) =>
+    tab.evaluate(([id, from]) => new Promise((resolve) => {
+      const result = { title: 'The third quarter numbers are with Priya', made: [{ name: 'Q3 summary.xlsx', note: 'Board pack folder', path: 'out/Q3 summary.xlsx', url: '' }, { name: 'Email to Priya Shah', note: 'Sent at 14:02', path: '', url: '' }], checked: ['The totals match the ledger export.'], notDone: ['Headcount is from the September payroll run.'] };
+      fake.app(id, 'result', { from, result });
+      const t = setInterval(() => fake.results[id] && (clearInterval(t), resolve(fake.results[id])), 50);
+    }), [id, from]);
+  let shown = await showResult('s1', who.own);
+  await tab.waitForTimeout(200);
+  say('a result is taken at once and shows as a card', shown.quiet === false && (await tab.locator('.dock .ask-card.result .ask-title').innerText()) === 'The third quarter numbers are with Priya', JSON.stringify(shown));
+  say('its card carries the mark for finished', await tab.locator('.dock .ask-card.result .mark.done').count() === 1);
+  say('the card names what was made and what is not done', (await tab.locator('.dock .ask-card.result .ask-text').allInnerTexts()).join('|') === 'Q3 summary.xlsx, Email to Priya Shah|Not done: Headcount is from the September payroll run.');
+  say('a result is not counted as something that needs you', await tab.evaluate(() => attentionItems().length) === 0 && !(await tab.locator('#needs-count').isVisible()));
+  await tab.locator('.dock .head-btn').click();
+  await tab.waitForTimeout(200);
+  say('the larger window lists what was made, checked and not done', (await tab.locator('#review-dialog .review-label').allInnerTexts()).join('|') === 'Made|Checked|Not done' && await tab.locator('#review-dialog .result-row').count() === 2);
+  say('only a thing with a path or a link has an Open button', await tab.locator('#review-dialog .result-row .btn').count() === 1);
+  await tab.locator('#review-dialog .result-row .btn').click();
+  say('Open opens the file, from the terminal\'s folder', await tab.evaluate(() => fake.opened) === `${who.cwd}/out/Q3 summary.xlsx`, await tab.evaluate(() => fake.opened));
+  const before = await tab.evaluate(() => fake.writes.length);
+  await tab.locator('#review-dialog .draft-say').fill('The October payroll run is out now');
+  await tab.locator('#review-dialog .draft-say').press('Enter');
+  await tab.waitForTimeout(400);
+  const typed = await tab.evaluate((n) => fake.writes.slice(n), before);
+  say('saying what is missing types it into that terminal and presses Return', JSON.stringify(typed) === JSON.stringify([[who.pty, 'The October payroll run is out now'], [who.pty, '\r']]), JSON.stringify(typed));
+  say('the result then goes away', (await tab.locator('#review-dialog[open]').count()) + (await tab.locator('.dock').count()) === 0);
+
+  await showResult('s2', who.own);
+  await tab.waitForTimeout(200);
+  await tab.locator('.dock .head-btn').click();
+  await tab.keyboard.press('1');
+  await tab.waitForTimeout(200);
+  say('pressing 1 says it looks right, and it goes away', await tab.evaluate((n) => results.length === 0 && panels.find((p) => p.number === n).result.ok === true, who.own));
+
+  // Carrying on in that terminal makes the result old, so it goes away by itself.
+  await tab.evaluate((s) => (fake.activity[s] = { working: true }), who.session);
+  await showResult('s3', who.own);
+  await tab.waitForTimeout(3500);
+  await tab.evaluate((s) => (fake.activity[s] = {}), who.session);
+  await tab.waitForTimeout(3500);
+  say('a result stays after its terminal finishes the turn', await tab.locator('.dock .ask-card.result').count() === 1);
+  await tab.evaluate((s) => (fake.activity[s] = { working: true }), who.session);
+  await tab.waitForTimeout(3500);
+  say('a result goes away when its terminal starts working again', await tab.evaluate(() => results.length) === 0 && await tab.locator('.dock').count() === 0);
+  await tab.evaluate((s) => (fake.activity[s] = {}), who.session);
+
+  if (who.opened) {
+    shown = await showResult('s4', who.opened);
+    await tab.waitForTimeout(200);
+    say('a terminal that another terminal opened keeps its result without a card', shown.quiet === true && await tab.locator('.dock').count() === 0 && await tab.evaluate((n) => Boolean(panels.find((p) => p.number === n).result), who.opened));
+    await tab.evaluate(() => (results.length = 0));
+  }
 
   // A permission prompt in background terminal 3: answer from the card.
   await tab.evaluate(() => {
