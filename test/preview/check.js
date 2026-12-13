@@ -57,12 +57,12 @@ const root = path.resolve(__dirname, '../..');
   say('the card goes away', await tab.locator('.dock').count() === 0);
 
   // Terminal 3 shows a draft with the show_draft tool, and the tool waits for the answer.
-  const showDraft = (id, waitMs = 20000) =>
-    tab.evaluate(([id, waitMs]) => new Promise((resolve) => {
-      const draft = { title: 'Email to Priya about the numbers', text: 'Hi Priya,\n\nThe numbers are ready.', details: [{ label: 'To', value: 'Priya Shah' }, { label: 'Subject', value: 'Third quarter numbers' }], action: 'Send', other: 'Save as a draft' };
+  const showDraft = (id, waitMs = 20000, other = {}) =>
+    tab.evaluate(([id, waitMs, other]) => new Promise((resolve) => {
+      const draft = { title: 'Email to Priya about the numbers', text: 'Hi Priya,\n\nThe numbers are ready.', details: [{ label: 'To', value: 'Priya Shah' }, { label: 'Subject', value: 'Third quarter numbers' }], action: 'Send', other: 'Save as a draft', ...other };
       fake.app(id, 'draft', { from: 3, draft, waitMs });
       const t = setInterval(() => fake.results[id] && (clearInterval(t), resolve(fake.results[id])), 50);
-    }), [id, waitMs]);
+    }), [id, waitMs, other]);
   let draft = showDraft('d1');
   await tab.waitForTimeout(300);
   say('a draft shows as a card with its title', (await tab.locator('.dock .ask-title').innerText()) === 'Email to Priya about the numbers');
@@ -120,6 +120,75 @@ const root = path.resolve(__dirname, '../..');
   await tab.evaluate(() => (fake.activity.s3 = {}));
   await tab.waitForTimeout(9500);
   say('a draft goes away when its terminal stops without an answer', await tab.evaluate(() => drafts.length) === 0 && await tab.locator('.dock').count() === 0);
+
+  // A second draft marks what changed since the one you asked to have changed.
+  const sayToDraft = async (words) => {
+    await tab.locator('.dock .head-btn').click();
+    await tab.locator('#review-dialog .draft-say').fill(words);
+    await tab.locator('#review-dialog .draft-say').press('Enter');
+    await tab.waitForTimeout(300);
+  };
+  draft = showDraft('m1');
+  await tab.waitForTimeout(300);
+  await tab.locator('.dock .head-btn').click();
+  say('a first draft has no marks', await tab.locator('#review-dialog .draft-top').count() === 0 && await tab.locator('#review-dialog textarea.draft-text').count() === 1);
+  await tab.keyboard.press('Escape');
+  await sayToDraft('Call them figures, and mention the board pack');
+  const second = { text: 'Hi Priya,\n\nThe figures are ready for the board pack.', details: [{ label: 'To', value: 'Priya Shah' }, { label: 'Subject', value: 'Figures for the board pack' }] };
+  draft = showDraft('m2', 20000, second);
+  await tab.waitForTimeout(300);
+  await tab.locator('.dock .head-btn').click();
+  await tab.waitForTimeout(200);
+  const marksNow = () => tab.evaluate(() => ({ del: [...document.querySelectorAll('#review-dialog .draft-marks del')].map((n) => n.textContent), ins: [...document.querySelectorAll('#review-dialog .draft-marks ins')].map((n) => n.textContent), all: document.querySelector('#review-dialog .draft-marks')?.textContent }));
+  let m = await marksNow();
+  say('a second draft strikes through the words that went and highlights the new ones', JSON.stringify(m.del) === '["numbers"]' && JSON.stringify(m.ins) === '["figures"," for the board pack"]', JSON.stringify(m));
+  say('the line above it says what the marks are', (await tab.locator('#review-dialog .draft-top').innerText()).startsWith('What changed since the draft before'));
+  say('a detail that changed is highlighted, and its tip says what it was', (await tab.locator('#review-dialog .draft-detail.changed').evaluateAll((n) => n.map((i) => `${i.getAttribute('aria-label')}: ${i.title}`))).join('|') === 'Subject: Was: Third quarter numbers');
+  await tab.locator('#review-dialog .draft-top .link-btn').click();
+  say('Hide the marks shows the plain text in the box you can type in', (await tab.locator('#review-dialog textarea.draft-text').inputValue()) === second.text && (await tab.locator('#review-dialog .draft-top .link-btn').innerText()) === 'Show what changed');
+  await tab.locator('#review-dialog .draft-top .link-btn').click();
+  await tab.locator('#review-dialog .draft-marks').click();
+  await tab.waitForTimeout(150);
+  say('clicking the marked text gives the box to type in, with the cursor in it', await tab.evaluate(() => document.activeElement?.tagName === 'TEXTAREA' && document.activeElement.classList.contains('draft-text')));
+  await tab.locator('#review-dialog textarea.draft-text').fill('Hi Priya,\n\nThe figures are ready for the board.');
+  await tab.locator('#review-dialog .draft-top .link-btn').click();
+  m = await marksNow();
+  say('the marks follow what you type', JSON.stringify(m.ins) === '["figures"," for the board"]', JSON.stringify(m));
+  await tab.locator('#review-dialog .review-choices .btn.primary').click();
+  answer = (await draft).answer;
+  say('Send gives Claude the text without any marks', answer?.action === 'Send' && answer.text === 'Hi Priya,\n\nThe figures are ready for the board.', JSON.stringify(answer));
+  await tab.waitForTimeout(300);
+
+  // An approved draft is finished, so the next draft from that terminal starts afresh.
+  draft = showDraft('m3', 20000, { text: 'Hi Priya,\n\nThe figures are ready for the board, and for you.' });
+  await tab.waitForTimeout(300);
+  await tab.locator('.dock .head-btn').click();
+  say('after you approve a draft, the next one has no marks', await tab.locator('#review-dialog .draft-top').count() === 0);
+  await tab.keyboard.press('Escape');
+  await sayToDraft('Write about something else');
+  draft = showDraft('m4', 20000, { text: 'Dear all,\n\nThe office is closed on Friday for the move.' });
+  await tab.waitForTimeout(300);
+  await tab.locator('.dock .head-btn').click();
+  say('a draft that keeps little of the one before has no marks', await tab.locator('#review-dialog .draft-top').count() === 0 && await tab.locator('#review-dialog textarea.draft-text').count() === 1);
+  await tab.locator('#review-dialog .review-choices .btn.primary').click();
+  await draft;
+  await tab.waitForTimeout(300);
+
+  // A draft that went away because you pressed Esc is still the one the next draft is compared with,
+  // because you may have typed what to change in the terminal itself.
+  draft = showDraft('m5');
+  await tab.waitForTimeout(300);
+  await tab.evaluate(() => fake.app('m5-drop', 'draft-drop', { from: 3, id: drafts[0].id }));
+  await tab.waitForTimeout(300);
+  draft = showDraft('m6', 20000, { text: 'Hi Priya,\n\nThe numbers are ready today.' });
+  await tab.waitForTimeout(300);
+  await tab.locator('.dock .head-btn').click();
+  await tab.waitForTimeout(200);
+  m = await marksNow();
+  say('a draft shown after one that went away still marks what changed', JSON.stringify(m.ins) === '[" today"]' && m.del.length === 0, JSON.stringify(m));
+  await tab.locator('#review-dialog .review-choices .btn.primary').click();
+  await draft;
+  await tab.waitForTimeout(300);
 
   // A terminal shows what it finished with the show_result tool. The tool does not wait.
   const who = await tab.evaluate(() => {
