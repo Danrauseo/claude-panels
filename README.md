@@ -222,7 +222,18 @@ A background session is a normal Claude Code terminal that keeps running without
 
 ## Jobs
 
-A **job** is one piece of work, done by terminals that one terminal (the owner) has opened. One owner can run several jobs at the same time. Each job has its own card in the Sessions list, with its own sessions listed under it. The card shows the job's name, how long it has been running, whether it is closed or open, which terminal owns it, how its sessions are doing, and the tools its owner has used.
+A **job** is one piece of work, done by terminals that one terminal (the owner) has opened. One owner can run several jobs at the same time. Each job has its own card in the Sessions list, with its own sessions listed under it. The card shows the job's mark and name, whether it is closed or open to other terminals, and which terminal owns it. When every session it would close has finished, the card says **Finished** and shows **Wrap up**. Click the card to see what its owner last said, the tools it has used, and the buttons to open or close the job and to wrap it up.
+
+### Reviewing a job before you wrap it up
+
+**Wrap up** first opens a review of the whole job, so you can see what it did before its sessions close. The review has a part for the owner and for each terminal in the job. Each part shows two things.
+
+- **What Claude said.** The result the terminal handed in: what is now true, what it made, what it checked and what it did not do. A terminal that handed in no result shows its report to the owner, or the last thing it said.
+- **What the saved session shows.** The files the terminal changed, each with a button that opens it, and one line for the other tools it used, such as tests or email. This comes from the app's own record, so it is there whether or not Claude handed in a result. A file the result already names is not listed twice.
+
+The line at the bottom says what **Wrap up** closes. If a session is still working or waiting for you, the button says **Wrap up anyway** and the line says that those sessions will stop. **Not yet** closes the review and leaves the job as it is. The key at the right of each part goes to that terminal.
+
+When Claude wraps up a job itself with the `wrap_up_job` tool, there is no review, and it can only do so once every session has finished.
 
 ### The work map
 

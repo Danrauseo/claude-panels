@@ -245,6 +245,64 @@ const root = path.resolve(__dirname, '../..');
   await tab.waitForTimeout(300);
   say('the limit saves', await tab.evaluate(() => settings.maxTerminals) === 20);
 
+  // Wrap up shows a review of the whole job first: what each terminal said, and what its saved session shows.
+  const three = await tab.evaluate(() => {
+    const p3 = panels.find((p) => p.number === 3);
+    p3.term.reset();
+    fake.activity[p3.sessionId] = {
+      line: 'The flag is in and the tests pass.',
+      changed: [`${p3.cwd}/out/Q3 summary.xlsx`, `${p3.cwd}/src/status.js`, '/Users/sam/notes/plan.md'],
+      tools: [{ label: 'Files', detail: 'Read 4 · changed 3', commands: [], open: false }, { label: 'Tests', detail: 'Ran tests twice', commands: [], open: false }],
+    };
+    fake.activity[panels.find((p) => p.number === 1).sessionId] = { line: 'I looked at the layout and it needs no change.' };
+    return { cwd: p3.cwd };
+  });
+  shown = await showResult('s9', 3);
+  await tab.waitForTimeout(2600);
+  const startWrap = () => tab.evaluate(() => {
+    window.wrapDone = null;
+    wrapUpJob([...jobs.values()].find((j) => j.title === 'Job A')).then((r) => (window.wrapDone = r));
+  });
+  await startWrap();
+  await tab.waitForTimeout(300);
+  say('Wrap up opens a review of the job', (await tab.locator('#job-dialog[open] .job-review-title').innerText()) === 'Job A');
+  say('it has a part for the owner and each terminal, owner first', (await tab.locator('#job-dialog .job-part .key-btn').allInnerTexts()).join(' ') === '⌘1 ⌘3 ⌘2');
+  const part3 = tab.locator('#job-dialog .job-part').nth(1);
+  say('a terminal that handed in a result shows it', (await part3.locator('.job-part-title').innerText()) === 'The third quarter numbers are with Priya' && (await part3.locator('.review-label').allInnerTexts()).join('|') === 'Made|Checked|Not done|Also changed');
+  say('files from its saved session are listed, without the one its result names', (await part3.locator('.result-row .result-name').allInnerTexts()).join('|') === 'Q3 summary.xlsx|Email to Priya Shah|status.js|plan.md');
+  say('a file outside its folder says where it is', (await part3.locator('.result-row').nth(3).locator('.result-note').innerText()) === '~/notes');
+  say('what else it did is one line', (await part3.locator('.job-part-did').innerText()) === 'Tests: ran tests twice.');
+  say('a terminal with no result shows the last thing it said', (await tab.locator('#job-dialog .job-part').nth(0).locator('.result-line').innerText()) === 'I looked at the layout and it needs no change.');
+  await part3.locator('.result-row .btn').nth(1).click();
+  say('Open on a changed file opens it', await tab.evaluate(() => fake.opened) === `${three.cwd}/src/status.js`, await tab.evaluate(() => fake.opened));
+  say('the bottom says what Wrap up closes', (await tab.locator('#job-dialog .job-foot-note').innerText()) === 'Closes 2 sessions. Their conversations are kept.' && (await tab.locator('#job-dialog .job-foot .btn.primary').innerText()) === 'Wrap up');
+  await tab.locator('#job-dialog .job-foot .btn:not(.primary)').click();
+  await tab.waitForTimeout(300);
+  say('Not yet closes the review and keeps the job', await tab.locator('#job-dialog[open]').count() === 0 && await tab.evaluate(() => window.wrapDone?.closed === 0 && [...jobs.values()].some((j) => j.title === 'Job A') && panels.some((p) => p.number === 3)));
+
+  // A terminal that another job also uses stays open, and the review says so.
+  await tab.evaluate(() => [...jobs.values()].find((j) => j.title === 'Job B').members.add(3));
+  await startWrap();
+  await tab.waitForTimeout(300);
+  say('a terminal another job also uses is said to stay open', (await tab.locator('#job-dialog .job-part').nth(1).locator('.job-part-did').last().innerText()) === 'Stays open, because "Job B" also uses it.');
+  say('and it is not counted in what Wrap up closes', (await tab.locator('#job-dialog .job-foot-note').innerText()) === 'Closes one session. Its conversation is kept.');
+  await tab.locator('#job-dialog .job-foot .btn:not(.primary)').click();
+  await tab.evaluate(() => [...jobs.values()].find((j) => j.title === 'Job B').members.delete(3));
+  await tab.waitForTimeout(300);
+
+  // A job with a session still working can be wrapped up, but the button says what that means.
+  await tab.evaluate(() => (fake.activity[panels.find((p) => p.number === 3).sessionId].working = true));
+  await tab.waitForTimeout(2600);
+  await startWrap();
+  await tab.waitForTimeout(300);
+  say('with a session still working, the button and the line say so', (await tab.locator('#job-dialog .job-foot .btn.primary.danger').innerText()) === 'Wrap up anyway' && (await tab.locator('#job-dialog .job-foot-note').innerText()).startsWith('One session is still working'));
+  await tab.evaluate(() => (fake.activity[panels.find((p) => p.number === 3).sessionId].working = false));
+  await tab.waitForTimeout(2600);
+  say('the review follows the job while it is open', (await tab.locator('#job-dialog .job-foot .btn.primary').innerText()) === 'Wrap up');
+  await tab.locator('#job-dialog .job-foot .btn.primary').click();
+  await tab.waitForTimeout(1800);
+  say('Wrap up closes the job\'s sessions and ends the job', await tab.evaluate(() => window.wrapDone?.closed === 2 && !panels.some((p) => p.number === 3 || p.number === 2) && ![...jobs.values()].some((j) => j.title === 'Job A')), await tab.evaluate(() => JSON.stringify(window.wrapDone)));
+
   console.log(problems.length ? problems.join('\n') : 'No errors in the window.');
   await browser.close();
   if (failed || problems.length) process.exit(1);
