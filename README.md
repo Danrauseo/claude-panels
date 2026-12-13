@@ -38,7 +38,11 @@ Copies installed before release updates were added need one manual update. Quit 
 git pull && npm install && npm run install-app
 ```
 
-For quick testing without installing, run `npm start`.
+For quick testing without installing, run `npm start`. A copy started this way uses the same settings and saved terminals as the installed app, so quit the installed app first. To run the two at the same time, give the test copy a settings folder of its own:
+
+```bash
+CLAUDE_PANELS_PROFILE=/path/to/an/empty/folder npm start
+```
 
 ### Publishing a new version
 
@@ -62,6 +66,8 @@ npx playwright install chromium
 node test/preview/preview.js preview-pictures claude
 node test/preview/check.js
 ```
+
+`npm test` runs the tests for the parts that need no window, such as schedules, the Sessions list and the words Claude is given back. It needs nothing extra.
 
 ## Shortcuts
 
@@ -105,7 +111,7 @@ Claude uses the CLAUDE.md and settings it finds in the folder you start it in. Y
 
 ### Model and advisor
 
-Settings is split into pages: Harnesses, Files, Sessions and Display. The Harnesses page is a table. Its first row, **Default**, sets the model and advisor for your sessions, and each harness has a row below it. The advisor is a stronger model that Claude can consult at key moments, the same as Claude Code's `/advisor` command. For example, you can run sessions on Sonnet or Haiku with Opus as the advisor.
+Settings is split into pages: Harnesses, Files, Sessions, Display and Simple. The Harnesses page is a table. Its first row, **Default**, sets the model and advisor for your sessions, and each harness has a row below it. The advisor is a stronger model that Claude can consult at key moments, the same as Claude Code's `/advisor` command. For example, you can run sessions on Sonnet or Haiku with Opus as the advisor.
 
 - Each harness row has its own **Model** and **Advisor** menus and a **Code Mode** switch. **Default** in a menu uses the choice in the Default row. Changes on this page are saved straight away.
 - In the Default row, **Claude Code's** leaves the choice to Claude Code. The advisor can also be **Off**, which turns it off even if Claude Code's own settings turn it on.
@@ -178,7 +184,7 @@ The line at the bottom of the window counts how many terminals are working, how 
 
 Anything that is waiting for your answer shows in two places.
 
-**A card in the terminal you are using.** When a terminal you are not looking at stops to ask for your approval, or asks you a multiple choice question, a card appears at the bottom right of the terminal you are using. It starts with the mark for a question or for an approval and the harness that is asking, then shows what it wants and its choices as buttons. The recommended choice is the button in the accent colour. Click a choice to answer it without leaving your terminal, or click the terminal's key at the top right of the card, such as ⌘3, to switch to that terminal. Choices that need you to type, such as "Type something", take you to that terminal. If more than one thing is waiting, the card shows the oldest one in full and one line for each of the others. Click a line to bring that one to the front.
+**A card in the terminal you are using.** When a terminal you are not looking at stops to ask for your approval, or asks you a multiple choice question, a card appears at the bottom right of the terminal you are using. It starts with the mark for a question or for an approval and the harness that is asking, then shows what it wants and its choices as buttons. The recommended choice is the button in the accent colour. Click a choice to answer it without leaving your terminal, or click the terminal's key at the top right of the card, such as ⌘3, to switch to that terminal. Choices that need you to type, such as "Type something", take you to that terminal. If more than one thing is waiting, the card shows the oldest one in full and one line for each of the others. Click a line to bring that one to the front. A draft that Claude wants you to approve, and a result from a terminal that has finished, show as cards in the same place. They are described below.
 
 **A larger window, on ⌘I.** It shows one request at a time with room to read it, and you answer it there with a click or by pressing the choice's number. ← and → move between requests. The window has a layout for each kind of request:
 
@@ -214,7 +220,7 @@ By default the new session runs in the background, so it does not take a panel. 
 
 A background session is a normal Claude Code terminal that keeps running without a panel on screen. Sessions that Claude opens with `open_terminal` start in the background, and you can move any terminal there yourself with ⌘B or the button in its top bar.
 
-- **The Sessions list**, beside the strip on the left of the window, lists every open terminal once, in up to three parts. **Jobs** has a card for each job, with the sessions working on it under the card. **Background** has the background sessions that are in no job. **On screen** has the other terminals that have a panel. Each session shows its mark, what it is about and its key, with its harness on the line under that. The subagents a session is running hang under it. New sessions and subagents grow out of the row above them, and when one finishes it moves back up into that row. The list opens by itself when the first background session starts or a terminal starts running subagents, and a list that opened by itself closes when none are left. ⌘J or the **Sessions** button at the top shows or hides it at any time. The number on the button counts background sessions and running subagents.
+- **The Sessions list**, beside the strip on the left of the window, lists every open terminal once, in up to three parts. **Jobs** has a card for each job, with the sessions working on it under the card. **Background** has the background sessions that are in no job. **On screen** has the other terminals that have a panel. Each session shows its mark, what it is about and its key, with its harness on the line under that. The subagents a session is running hang under it. New sessions and subagents grow out of the row above them, and when one finishes it moves back up into that row. The list opens by itself when the first background session starts or a terminal starts running subagents, and a list that opened by itself closes when none are left. ⌘J or the **Sessions** button on the strip shows or hides it at any time.
 - **Looking at one.** Click a session in the list, or press its number, to show its terminal in a drawer over your panels. You can read it and type into it there. Click the arrow to hide the drawer again.
 - **Open as a panel** in the drawer, or ⌘B, gives the session a panel of its own again.
 - **Questions.** When a background session asks for your approval, the card appears in the panel you are using, and ⌘I shows it in full, as for any other terminal.
@@ -249,7 +255,7 @@ The Sessions list draws each job as a map of the work:
 - **Naming it.** The owner's Claude can rename a job with the `set_job` tool. Until then it takes the owner's title.
 - **Shared sessions.** A session can be in more than one job. This happens when a terminal from another job gives it work by sending it a message, or when the owner's Claude adds it to a second job with `set_job`. A shared session is listed under each of its jobs, with a **Shared** label. Hold the mouse over the label to see which other jobs use it.
 - **Closed or open.** A job is closed to begin with. In a closed job, any other terminal that tries to message one of its sessions, or read or search its conversation, has to wait for you. The request shows as a card in the terminal you are using and in the ⌘I window, with **Allow** and **Deny**, and also on the job's card. If nobody answers within four and a half minutes, it is denied. If you allow a message, the session also joins the sender's job. The owner and the job's own sessions never need to ask. Click the lock on the card to change it, or the owner's Claude can change it with `set_job`.
-- **Wrap up.** Wrap up is how you finish a job. When every session that the job would close has finished, the card says **Finished**, says what Wrap up will do, and shows the **Wrap up** button in the accent colour. You are meant to click it when you have what you need from the job. Clicking it closes the job's sessions one at a time from the bottom of the tree upwards, and then the job's card goes. A session that another job also uses, or that the job only borrowed, stays open and only leaves this job, and the notice says which ones were kept. The owner's own panel stays open. The conversations are kept, so ⌘K can find and resume them. If some sessions are still working, the app asks you first. The owner's Claude can also wrap a job up with `wrap_up_job`, giving the job's name, but only once its sessions have finished.
+- **Wrap up.** Wrap up is how you finish a job. When every session that the job would close has finished, the card says **Finished** and shows the **Wrap up** button in the accent colour. You are meant to click it when you have what you need from the job. Clicking it opens the review described above, and **Wrap up** in the review closes the job's sessions one at a time from the bottom of the tree upwards. Then the job's card goes. A session that another job also uses, or that the job only borrowed, stays open and only leaves this job. The review says so beforehand, and the notice afterwards says which ones were kept. The owner's own panel stays open. The conversations are kept, so ⌘K can find and resume them. If some sessions are still working, the review's button says **Wrap up anyway**. The owner's Claude can also wrap a job up with `wrap_up_job`, giving the job's name, but only once its sessions have finished.
 - A job also ends when its owner closes or its last session closes.
 
 The check before messaging works through a Claude Code hook that the app adds when it starts each session. It only applies to sessions started by Claude Panels.
@@ -346,7 +352,7 @@ In Claude Code's full-screen display (its default for many people), Claude Code 
 
 - **⌘⇧C** copies Claude's whole last reply, read from the saved session, however long it is.
 - **Hold Option and drag** to select text in the terminal itself, then press ⌘C. This only reaches what is on screen.
-- **Settings > Use Claude Code's classic display** keeps the whole conversation in the terminal for ordinary scrolling and selecting, without the full-screen extras.
+- **Settings > Display > Classic display** keeps the whole conversation in the terminal for ordinary scrolling and selecting, without the full-screen extras.
 
 ## Resuming after a restart
 
