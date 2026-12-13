@@ -182,13 +182,16 @@ Anything that is waiting for your answer shows in two places.
 
 **A larger window, on ⌘I.** It shows one request at a time with room to read it, and you answer it there with a click or by pressing the choice's number. ← and → move between requests. The window has a layout for each kind of request:
 
-- **A question or a draft.** The whole text Claude wrote, set out as paragraphs, with each choice and its description. The app asks Claude to put the whole of a draft, such as an email, in the question, so you can read it and send it from here.
+- **A question.** The whole text Claude wrote, set out as paragraphs, with each choice and its description.
+- **A draft.** Something Claude wrote that will go out in your name, such as an email, a message or a commit message. Its details, such as To and Subject, and its whole text are in boxes you can type in, so you can change the wording before you approve it. Below are the draft's own buttons, such as Send, and a box where you can say what Claude should change instead.
 - **A command.** What it is for, and the whole command.
 - **A change to a file.** The file, the lines that go and the lines that come.
 - **Another tool.** The tool's name and what it was given.
 - **A request to use a session in a closed job.** Which terminal is asking and what happens if you allow it.
 
-The app reads the details from the saved session, which Claude Code writes before it asks you. If the app cannot match the request on screen to the saved session for certain, the card and the window show only what the terminal shows.
+A draft reaches the app in a different way from the rest. Claude shows it with the app's own `show_draft` tool, which hands over the exact text and waits for your answer. Claude is then told which button you pressed, and it gets your version if you changed anything. If you say what to change, Claude gets your words and shows you a new draft. A draft goes away if you press Esc in its terminal, because Claude is then no longer waiting for it.
+
+For everything else, the app reads the details from the saved session, which Claude Code writes before it asks you. If the app cannot match the request on screen to the saved session for certain, the card and the window show only what the terminal shows.
 
 Claude often asks for approval in a plain sentence at the end of its reply, such as "Shall I go ahead?", and those cannot appear as cards. So the app tells every session it starts to ask for approvals, confirmations and choices with Claude Code's question tool instead, including the confirmations a folder's own CLAUDE.md asks for. Questions that need a written answer still go in the reply. The app adds this when each session starts and does not change any CLAUDE.md file.
 

@@ -2738,15 +2738,123 @@ function attentionItems() {
   for (const job of jobs.values()) {
     for (const r of job.requests) items.push({ id: 'r' + r.id, kind: 'access', panel: r.from, job, request: r, since: r.at });
   }
+  for (const d of drafts) items.push({ id: 'd' + d.id, kind: 'draft', panel: d.panel, draft: d, since: d.at });
   return items.sort((a, b) => a.since - b.since);
 }
 
+// ---------- Drafts ----------
+
+// A draft is something Claude wrote that will go out in your name, such as an email or a commit message.
+// Claude shows it with the panels show_draft tool, and the tool waits here for your answer. The draft
+// arrives as it was written, so nothing has to be read off the terminal's screen. You can change the
+// text, press one of its buttons, or say what to change. Claude gets your version and your choice.
+const drafts = []; // waiting for an answer
+const draftAnswers = new Map(); // a draft's id -> { answer, at }, kept until the tool server collects it
+
+const draftChanged = (d) => d.now.text !== d.text || d.details.some((x, i) => d.now.details[i] !== x.value);
+
+// The tool server asks about once a minute until the user has answered. The first ask brings the draft.
+// Later asks bring only its id.
+function draftRequest({ from, id, draft, waitMs }) {
+  const panel = panels.find((p) => p.number === Number(from));
+  if (!panel) return { error: 'Only a terminal that is open in Claude Panels can show a draft.' };
+  if (id && draftAnswers.has(id)) {
+    const { answer } = draftAnswers.get(id);
+    draftAnswers.delete(id);
+    return { id, answer };
+  }
+  let d = id ? drafts.find((x) => x.id === id && x.panel === panel) : null;
+  if (id && !d) return { error: 'That draft is no longer waiting. Show it again with its text.' };
+  if (!d) {
+    if (!draft?.text) return { error: 'A draft needs its text.' };
+    const details = Array.isArray(draft.details) ? draft.details : [];
+    d = {
+      id: Math.random().toString(36).slice(2),
+      at: Date.now(),
+      panel,
+      title: draft.title || 'Draft',
+      text: draft.text,
+      details,
+      action: draft.action || 'Approve',
+      other: draft.other || '',
+      now: { text: draft.text, details: details.map((x) => x.value) }, // with the user's changes
+      waiters: new Set(),
+      until: Date.now() + 60000, // set again below, on every ask
+      sawWorking: false, // whether its terminal has been seen working since it arrived
+      idleSince: 0, // when its terminal was then first seen stopped
+    };
+    drafts.push(d);
+    scanApprovals();
+  }
+  const wait = Math.min(Math.max(Number(waitMs) || 0, 0), 60000);
+  // A draft that nobody asks about again is dropped, so a cancelled call does not leave a card behind.
+  d.until = Date.now() + wait + 30000;
+  return new Promise((resolve) => {
+    const done = (answer) => {
+      clearTimeout(timer);
+      d.waiters.delete(done);
+      if (answer) draftAnswers.delete(d.id);
+      resolve(answer ? { id: d.id, answer } : { id: d.id });
+    };
+    const timer = setTimeout(() => done(null), wait);
+    d.waiters.add(done);
+  });
+}
+
+function dropDraft(d) {
+  const i = drafts.indexOf(d);
+  if (i < 0) return;
+  drafts.splice(i, 1);
+  for (const done of [...d.waiters]) done(null);
+}
+
+// Runs once a second with the scan for prompts. A draft goes away when nothing is waiting for its
+// answer any more. The surest sign is the terminal itself: while the tool waits, Claude is in the middle
+// of a turn, so a terminal that was working and has stopped is no longer waiting. That is what happens
+// when you press Esc in it. Claude Code does not always tell the tool server that it cancelled a call.
+function sweepDrafts() {
+  const now = Date.now();
+  for (const d of [...drafts]) {
+    const p = d.panel;
+    if (p.lightState === 'working') {
+      d.sawWorking = true;
+      d.idleSince = 0;
+    } else if (d.sawWorking && !d.idleSince) d.idleSince = now;
+    // Five seconds, so that one or two failed reads of the session do not look like a stop.
+    const stopped = Boolean(d.idleSince) && now - d.idleSince > 5000;
+    if (stopped || now > d.until || !panels.includes(p) || !p.running) dropDraft(d);
+  }
+  for (const [id, a] of draftAnswers) if (now - a.at > 300000) draftAnswers.delete(id);
+}
+
+// how: 'main' or 'other' for a button, or { say } when the user said what to change.
+function answerDraft(item, how) {
+  const d = item.draft;
+  const say = typeof how === 'object' ? String(how.say || '').trim() : '';
+  if (typeof how === 'object' && !say) return;
+  // An empty draft cannot be approved.
+  if (!say && !d.now.text.trim()) return;
+  const answer = {
+    ...(say ? { say } : { action: how === 'other' && d.other ? d.other : d.action }),
+    changed: draftChanged(d),
+    text: d.now.text,
+    details: d.details.map((x, i) => ({ label: x.label, value: d.now.details[i] })),
+  };
+  drafts.splice(drafts.indexOf(d), 1);
+  draftAnswers.set(d.id, { answer, at: Date.now() });
+  for (const done of [...d.waiters]) done(answer);
+  scanApprovals();
+  if (!reviewDialog.open) setFocus(focused);
+}
+
 function scanApprovals() {
+  sweepDrafts();
   for (const p of panels) {
     const prompt = readApproval(p);
     if (prompt?.key !== p.prompt?.key) p.promptSince = Date.now();
     p.prompt = prompt;
-    p.needsApproval = Boolean(prompt);
+    // A terminal that is showing you a draft is waiting for you too, though its screen has no prompt.
+    p.needsApproval = Boolean(prompt) || drafts.some((d) => d.panel === p);
     drawMark(p);
   }
   drawDock();
@@ -2757,6 +2865,7 @@ function scanApprovals() {
 // What the terminal is asking for, in a few words. The mark shows it in its tip.
 function itemWords(item) {
   if (item.kind === 'access') return `wants to ${item.request.tool === 'SendMessage' ? 'message' : 'read'} a session`;
+  if (item.kind === 'draft') return 'has a draft for you';
   if (!item.prompt.permission) return 'is asking you';
   const kind = item.call?.kind;
   return kind === 'command' ? 'wants to run a command' : kind === 'file' ? 'wants to change a file' : 'needs your approval';
@@ -2797,6 +2906,7 @@ function goKey(item) {
 // One line that says what a request is about, for the queue under the card.
 function itemLine(item) {
   if (item.kind === 'access') return `${itemWords(item)}: ${item.request.target.title || item.request.target.name}`;
+  if (item.kind === 'draft') return item.draft.title;
   const call = item.call;
   if (call?.kind === 'question') return call.header || PanelsPrompt.splitQuestion(call.question).title || item.prompt.question;
   if (call?.kind === 'command') return call.description || call.command;
@@ -2846,6 +2956,31 @@ function choiceButtons(item, full) {
     box.append(allow, deny);
     return box;
   }
+  if (item.kind === 'draft') {
+    const d = item.draft;
+    const button = (how, label, key) => {
+      const b = el('button', 'btn' + (how === 'main' ? ' primary' : ''));
+      if (full) b.append(el('kbd', null, key), label);
+      else b.textContent = label;
+      b.addEventListener('click', () => answerDraft(item, how));
+      return b;
+    };
+    box.append(button('main', d.action, '1'));
+    if (d.other) box.append(button('other', d.other, '2'));
+    // Only the larger window shows the whole draft, so only there can you say what to change.
+    if (full) {
+      const say = el('input', 'draft-say');
+      say.type = 'text';
+      say.placeholder = 'Say what to change';
+      say.title = 'Press Return to send this to Claude';
+      say.setAttribute('aria-label', 'Say what to change');
+      say.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.isComposing) answerDraft(item, { say: say.value });
+      });
+      box.append(say);
+    }
+    return box;
+  }
   // A question that lets you pick several choices has to be answered in the terminal.
   if (item.call?.multiSelect) {
     const go = el('button', 'btn primary', 'Answer in the terminal');
@@ -2887,6 +3022,11 @@ function itemSummary(item) {
   if (item.kind === 'access') {
     const r = item.request;
     box.append(el('div', 'ask-title', `${r.target.title || r.target.name}`), el('div', 'ask-text', `It is part of "${item.job.title}", a job that is closed to other terminals.`));
+    return box;
+  }
+  if (item.kind === 'draft') {
+    // The card shows the start of the draft. The larger window shows all of it, and lets you change it.
+    box.append(el('div', 'ask-title', item.draft.title), el('div', 'ask-text', item.draft.now.text.replace(/\s+/g, ' ')));
     return box;
   }
   const { prompt, call } = item;
@@ -2964,7 +3104,7 @@ function drawDock() {
 // ---------- The larger window for reading what needs you (⌘I) ----------
 
 const reviewDialog = document.getElementById('review-dialog');
-const review = { id: null, index: 0, sig: '' };
+const review = { id: null, index: 0, sig: '', body: '' };
 
 // Text with paragraphs, **bold** and `code`, built without setting any HTML.
 function richText(text) {
@@ -2998,6 +3138,49 @@ function reviewBody(item) {
           (r.tool === 'SendMessage' ? 'If you allow it, the session also joins the job of the terminal that asked.' : 'Reading does not interrupt or change the session.')
       )
     );
+    return box;
+  }
+  if (item.kind === 'draft') {
+    const d = item.draft;
+    box.append(el('h3', 'review-title', d.title));
+    // Under the text, one line says that it can be changed, and then that it has been.
+    const hint = el('div', 'draft-hint');
+    const back = el('button', 'link-btn', 'Put it back');
+    back.type = 'button';
+    back.addEventListener('click', () => {
+      d.now = { text: d.text, details: d.details.map((x) => x.value) };
+      review.sig = review.body = '';
+      drawReview();
+    });
+    const drawHint = () => {
+      if (draftChanged(d)) hint.replaceChildren('Claude will use your version.', back);
+      else hint.replaceChildren('Click the text to change it.');
+    };
+    if (d.details.length) {
+      const grid = el('div', 'draft-details');
+      d.details.forEach((x, i) => {
+        const input = el('input', 'draft-detail');
+        input.type = 'text';
+        input.value = d.now.details[i];
+        input.setAttribute('aria-label', x.label);
+        input.addEventListener('input', () => {
+          d.now.details[i] = input.value;
+          drawHint();
+        });
+        grid.append(el('span', 'draft-label', x.label), input);
+      });
+      box.append(grid);
+    }
+    const text = el('textarea', 'draft-text');
+    text.value = d.now.text;
+    text.spellcheck = true;
+    text.setAttribute('aria-label', 'The draft');
+    text.addEventListener('input', () => {
+      d.now.text = text.value;
+      drawHint();
+    });
+    drawHint();
+    box.append(text, hint);
     return box;
   }
   const { prompt, call } = item;
@@ -3064,6 +3247,15 @@ function drawReview() {
     return b;
   };
   foot.append(el('span', 'review-count', `${index + 1} of ${items.length}`), step(-1, '←', '←'), step(1, '→', '→'));
+  // When only the number of requests has changed, the request on show is left alone, so a draft you are
+  // changing keeps its cursor.
+  const body = `${item.id}|${item.call?.kind || ''}`;
+  if (body === review.body && reviewDialog.querySelector('.review-body')) {
+    reviewDialog.querySelector('.review-foot')?.remove();
+    if (items.length > 1) reviewDialog.append(foot);
+    return;
+  }
+  review.body = body;
   // With one request there is nothing to step through, so the window has no bottom line.
   reviewDialog.replaceChildren(head, reviewBody(item), choiceButtons(item, true), ...(items.length > 1 ? [foot] : []));
   reviewDialog.querySelector('.review-body').scrollTop = 0;
@@ -3087,7 +3279,7 @@ function openReview(id) {
   }
   review.id = typeof id === 'string' ? id : items[0].id;
   review.index = 0;
-  review.sig = '';
+  review.sig = review.body = '';
   if (!reviewDialog.open) reviewDialog.showModal();
   drawReview();
   drawDock();
@@ -3095,7 +3287,7 @@ function openReview(id) {
 }
 
 reviewDialog.addEventListener('close', () => {
-  review.sig = '';
+  review.sig = review.body = '';
   drawDock();
   setFocus(focused);
 });
@@ -3104,11 +3296,20 @@ reviewDialog.addEventListener('click', (e) => {
 });
 reviewDialog.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  // While you type in a draft, the keys belong to the text.
+  if (e.target.closest?.('input, textarea')) return;
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     e.preventDefault();
     stepReview(e.key === 'ArrowLeft' ? -1 : 1);
   } else if (/^[1-9]$/.test(e.key)) {
     const item = attentionItems().find((i) => i.id === review.id);
+    if (item?.kind === 'draft') {
+      if (e.key === '1' || (e.key === '2' && item.draft.other)) {
+        e.preventDefault();
+        answerDraft(item, e.key === '1' ? 'main' : 'other');
+      }
+      return;
+    }
     const option = item?.kind === 'prompt' && !item.call?.multiSelect && item.prompt.options.find((o) => o.n === e.key);
     if (option) {
       e.preventDefault();
@@ -3444,6 +3645,13 @@ api.onAppRequest(async (id, kind, payload) => {
     else if (kind === 'report') api.appResult(id, takeReport(payload));
     else if (kind === 'reports') api.appResult(id, await waitForReports(payload));
     else if (kind === 'schedule-confirm') api.appResult(id, await confirmSchedule(payload));
+    else if (kind === 'draft') api.appResult(id, await draftRequest(payload));
+    else if (kind === 'draft-drop') {
+      const d = drafts.find((x) => x.id === payload.id && x.panel.number === Number(payload.from));
+      if (d) dropDraft(d);
+      scanApprovals();
+      api.appResult(id, {});
+    }
     else api.appResult(id, { error: 'Unknown request.' });
   } catch (err) {
     api.appResult(id, { error: err.message });

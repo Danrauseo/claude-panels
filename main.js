@@ -158,9 +158,13 @@ function panelsPrompt(number, name) {
     'on, ask with the AskUserQuestion tool instead of ending your reply with a question. This includes every ' +
     'confirmation that this folder\'s instructions require. Put the recommended choice first, and keep each ' +
     "choice's label short. Questions that only need a free-text answer can still go in your reply. " +
-    'When you ask the user to approve or send a draft, such as an email, a message or a post, put the whole ' +
-    'draft in the question, after a first line that says what you need. The app shows the question in a ' +
-    'larger window, so the user can read the draft and answer without opening your terminal.';
+    'When the thing to approve is a piece of writing that will go out in the user\'s name or be saved as theirs, ' +
+    'such as an email, a message, a post, a letter or a commit message, show it with the panels show_draft tool ' +
+    'instead of AskUserQuestion. Give it the whole draft as text, the details such as To and Subject, and the ' +
+    'word for what you will do when they approve, such as Send. The app shows the draft as a card the user can ' +
+    'read and answer from any terminal, and they can change the text themselves. The result tells you whether ' +
+    'they approved it, what they changed, or what they want changed. When they approve, carry on without asking ' +
+    'again, and use their version if they changed it.';
   if (settings.autoCVs !== false) {
     text +=
       '\n\nThe app keeps a short CV for past and present sessions. When you start a substantial new task, call the ' +
@@ -532,9 +536,11 @@ function startControlServer() {
     };
     if (req.headers.authorization !== `Bearer ${token}`) return reply(403, { error: 'Not allowed.' });
     let body = '';
+    // A draft carries its whole text, so it may be much longer than the other requests.
+    const longest = req.url === '/draft' ? 600000 : 20000;
     for await (const chunk of req) {
       body += chunk;
-      if (body.length > 20000) return reply(413, { error: 'The request is too long.' });
+      if (body.length > longest) return reply(413, { error: 'The request is too long.' });
     }
     try {
       const args = body ? JSON.parse(body) : {};
@@ -550,6 +556,10 @@ function startControlServer() {
       // answered within a minute, and the tool server asks again until the reports are in.
       if (req.url === '/report') return reply(200, await askWindow('report', args));
       if (req.url === '/reports') return reply(200, await askWindow('reports', args, 70000));
+      // A draft waits for the user in the same way: each ask is answered within a minute, and the tool
+      // server asks again until the user has answered.
+      if (req.url === '/draft') return reply(200, await askWindow('draft', args, 70000));
+      if (req.url === '/draft-drop') return reply(200, await askWindow('draft-drop', args));
       reply(404, { error: 'Unknown request.' });
     } catch (err) {
       reply(400, { error: err.message });
@@ -675,7 +685,8 @@ ipcMain.handle('sessions:list', () => listSessions());
 // What a running session is doing now. Reads the end of its file and finds the latest tool call.
 // If that call has no result yet, Claude is still running it.
 // Walks the end of the session file in order and works out:
-// - working: Claude is in the middle of a turn (a turn ends with a "turn_duration" entry)
+// - working: Claude is in the middle of a turn (a turn ends with a "turn_duration" entry, or with the
+//   line Claude Code writes when the user presses Esc, which leaves no "turn_duration" behind)
 // - pending: a tool call that has no result yet, so it is running now
 // - background: commands Claude started in the background that have not reported back yet
 // A tool call's input, with long text cut short, so sending it to the window stays quick.
@@ -687,6 +698,13 @@ function clipInput(value, depth = 0) {
     return Object.fromEntries(Object.entries(value).slice(0, 30).map(([k, v]) => [k, clipInput(v, depth + 1)]));
   }
   return value;
+}
+
+// Whether a user entry is the line Claude Code writes when the user interrupts a turn.
+function interrupted(content) {
+  const mark = (text) => /^\[Request interrupted by user/.test(String(text || ''));
+  if (typeof content === 'string') return mark(content);
+  return Array.isArray(content) && content.some((c) => c.type === 'text' && mark(c.text));
 }
 
 function readActivity(file) {
@@ -735,6 +753,10 @@ function readActivity(file) {
         pending.set(c.id, call);
         last = call.text;
       }
+    } else if (entry.type === 'user' && interrupted(content)) {
+      // The user pressed Esc. The turn is over, and the calls it was waiting on will get no result.
+      working = false;
+      pending.clear();
     } else if (entry.type === 'user') {
       if (typeof content === 'string') {
         const done = content.match(/<tool-use-id>([\w-]+)<\/tool-use-id>/);

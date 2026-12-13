@@ -56,6 +56,68 @@ const root = path.resolve(__dirname, '../..');
   say('the window closes when nothing is left', await tab.locator('#review-dialog[open]').count() === 0);
   say('the card goes away', await tab.locator('.dock').count() === 0);
 
+  // Terminal 3 shows a draft with the show_draft tool, and the tool waits for the answer.
+  const showDraft = (id, waitMs = 20000) =>
+    tab.evaluate(([id, waitMs]) => new Promise((resolve) => {
+      const draft = { title: 'Email to Priya about the numbers', text: 'Hi Priya,\n\nThe numbers are ready.', details: [{ label: 'To', value: 'Priya Shah' }, { label: 'Subject', value: 'Third quarter numbers' }], action: 'Send', other: 'Save as a draft' };
+      fake.app(id, 'draft', { from: 3, draft, waitMs });
+      const t = setInterval(() => fake.results[id] && (clearInterval(t), resolve(fake.results[id])), 50);
+    }), [id, waitMs]);
+  let draft = showDraft('d1');
+  await tab.waitForTimeout(300);
+  say('a draft shows as a card with its title', (await tab.locator('.dock .ask-title').innerText()) === 'Email to Priya about the numbers');
+  say('the card has the draft\'s two buttons', (await tab.locator('.dock .ask-choices .btn').allInnerTexts()).join('|') === 'Send|Save as a draft');
+  say('the terminal that sent it is marked Needs you', await tab.locator('.tree-row[data-key="j1:p3"] .mark.asking[data-kind="approve"]').count() === 1);
+  await tab.locator('.dock .head-btn').click();
+  await tab.waitForTimeout(200);
+  say('the larger window shows the whole text in a box you can type in', (await tab.locator('#review-dialog .draft-text').inputValue()) === 'Hi Priya,\n\nThe numbers are ready.');
+  say('and its details', (await tab.locator('#review-dialog .draft-detail').evaluateAll((n) => n.map((i) => i.value))).join('|') === 'Priya Shah|Third quarter numbers');
+  say('before any change it says the text can be changed', (await tab.locator('#review-dialog .draft-hint').innerText()) === 'Click the text to change it.');
+  await tab.locator('#review-dialog .draft-text').fill('Hi Priya,\n\nThe numbers are ready, in 1 file.');
+  await tab.locator('#review-dialog .draft-text').press('1');
+  await tab.locator('#review-dialog .draft-text').press('ArrowLeft');
+  await tab.waitForTimeout(1200);
+  say('typing a number in the text does not press a button', await tab.locator('#review-dialog[open] .draft-text').count() === 1);
+  say('the text keeps the cursor while the window checks for new requests', await tab.evaluate(() => document.activeElement?.className) === 'draft-text');
+  say('after a change it says Claude will use your version', (await tab.locator('#review-dialog .draft-hint').innerText()).startsWith('Claude will use your version.'));
+  await tab.locator('#review-dialog .review-choices .btn.primary').click();
+  let answer = (await draft).answer;
+  say('Send gives Claude the changed text', answer?.action === 'Send' && answer.changed === true && answer.text === 'Hi Priya,\n\nThe numbers are ready, in 1 file.1', JSON.stringify(answer));
+  await tab.waitForTimeout(300);
+  say('the window closes and the card goes away', (await tab.locator('#review-dialog[open]').count()) + (await tab.locator('.dock').count()) === 0);
+
+  draft = showDraft('d2');
+  await tab.waitForTimeout(300);
+  await tab.locator('.dock .head-btn').click();
+  await tab.locator('#review-dialog .draft-say').fill('Make it shorter');
+  await tab.locator('#review-dialog .draft-say').press('Enter');
+  answer = (await draft).answer;
+  say('saying what to change goes back to Claude in the user\'s words', answer?.say === 'Make it shorter' && answer.changed === false && !answer.action, JSON.stringify(answer));
+
+  draft = showDraft('d3');
+  await tab.waitForTimeout(300);
+  await tab.locator('.dock .head-btn').click();
+  await tab.keyboard.press('2');
+  answer = (await draft).answer;
+  say('pressing 2 chooses the second button', answer?.action === 'Save as a draft' && answer.changed === false, JSON.stringify(answer));
+
+  // A call that Claude Code cancels stops asking. Its card goes away by itself.
+  draft = showDraft('d4', 200);
+  await tab.waitForTimeout(500);
+  say('a wait that runs out answers without an answer', Boolean((await draft).id) && !(await draft).answer);
+  await tab.evaluate(() => (drafts[0].until = 0));
+  await tab.waitForTimeout(1300);
+  say('a draft that nobody is waiting for goes away', await tab.evaluate(() => drafts.length) === 0 && await tab.locator('.dock').count() === 0);
+
+  // Pressing Esc in the terminal stops Claude. The terminal was working and now is not, so the draft goes.
+  await tab.evaluate(() => (fake.activity.s3 = { working: true }));
+  draft = showDraft('d5', 20000);
+  await tab.waitForTimeout(3500);
+  say('a draft stays while its terminal is working', await tab.locator('.dock .ask-title').count() === 1);
+  await tab.evaluate(() => (fake.activity.s3 = {}));
+  await tab.waitForTimeout(9500);
+  say('a draft goes away when its terminal stops without an answer', await tab.evaluate(() => drafts.length) === 0 && await tab.locator('.dock').count() === 0);
+
   // A permission prompt in background terminal 3: answer from the card.
   await tab.evaluate(() => {
     const p3 = panels.find((p) => p.number === 3);
