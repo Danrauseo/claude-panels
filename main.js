@@ -159,9 +159,11 @@ function panelsPrompt(number, name) {
     'confirmation that this folder\'s instructions require. Put the recommended choice first, and keep each ' +
     "choice's label short. Questions that only need a free-text answer can still go in your reply. " +
     'When the thing to approve is a piece of writing that will go out in the user\'s name or be saved as theirs, ' +
-    'such as an email, a message, a post, a letter or a commit message, show it with the panels show_draft tool ' +
-    'instead of AskUserQuestion. Give it the whole draft as text, the details such as To and Subject, and the ' +
-    'word for what you will do when they approve, such as Send. The app shows the draft as a card the user can ' +
+    'such as an email, a message, a post, a letter, a commit message, or a document or your changes to one, ' +
+    'show it with the panels show_draft tool instead of AskUserQuestion. Give it the whole draft as text, the ' +
+    'details such as To and Subject, and the word for what you will do when they approve, such as Send. For a ' +
+    'document, give its path, and when you are changing one that exists, give its text as it is now in the ' +
+    'before field, so the app can mark what your version changes. The app shows the draft as a card the user can ' +
     'read and answer from any terminal, and they can change the text themselves. The result tells you whether ' +
     'they approved it, what they changed, or what they want changed. When they approve, carry on without asking ' +
     'again, and use their version if they changed it.\n\n' +

@@ -16,6 +16,9 @@ test('a draft is tidied into the shape the window uses', () => {
     details: [{ label: 'To', value: 'Priya Shah' }],
     action: 'Send',
     other: 'Save as a draft',
+    kind: 'message',
+    path: '',
+    before: '',
   });
 });
 
@@ -25,6 +28,22 @@ test('a draft with only its text gets a title and one button', () => {
   assert.strictEqual(d.action, 'Approve');
   assert.strictEqual(d.other, '');
   assert.deepStrictEqual(d.details, []);
+});
+
+test('a draft is a document when Claude says so, when it has a file to go to, or when it has headings', () => {
+  assert.strictEqual(cleanDraft({ text: 'Plain words.' }).kind, 'message');
+  assert.strictEqual(cleanDraft({ text: 'Plain words.', kind: 'document' }).kind, 'document');
+  assert.strictEqual(cleanDraft({ text: 'Plain words.', path: '/Users/sam/notes/plan.md' }).kind, 'document');
+  assert.strictEqual(cleanDraft({ text: '# Plan\n\nFirst we count.' }).kind, 'document');
+  // An email with a heading in it is still an email, because it has someone to go to.
+  assert.strictEqual(cleanDraft({ text: '# Plan\n\nFirst we count.', details: [{ label: 'To', value: 'Priya' }] }).kind, 'message');
+  assert.strictEqual(cleanDraft({ text: '# Plan', kind: 'message', path: '/x.md' }).kind, 'message');
+});
+
+test('the text before is kept only when it differs from the draft', () => {
+  assert.strictEqual(cleanDraft({ text: 'New words.', before: 'Old words.\r\n' }).before, 'Old words.');
+  assert.strictEqual(cleanDraft({ text: 'Same words.', before: ' Same words. ' }).before, '');
+  assert.strictEqual(cleanDraft({ text: 'New words.' }).before, '');
 });
 
 test('a second button with the same words as the first is left out', () => {

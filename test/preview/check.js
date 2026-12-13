@@ -190,6 +190,79 @@ const root = path.resolve(__dirname, '../..');
   await draft;
   await tab.waitForTimeout(300);
 
+  // A draft that is a document is laid out as a page, with what changed marked on it.
+  const paperBefore = ['# Board paper', '', '## Results', '', 'Revenue saw an uplift of 6% in the third quarter. Costs were level.', '', '## Regions', '', 'The North includes a one-off contract.', '', 'The South was flat.', '', 'The West grew by 3%.', '', 'The East opened in May.', '', 'Headcount stayed at 212.', '', '## Outlook', '', '- the October payroll run', '- the renewal of the **Northern** contract', '', 'We will keep the board informed as things develop over the coming weeks.'].join('\n');
+  const paperAfter = paperBefore.replace('saw an uplift of', 'rose by').replace('contract.', 'contract, shown on its own line.').replace('**Northern** contract', '**Northern** contract in November').replace('We will keep the board informed as things develop over the coming weeks.', 'The board should decide in January whether to renew.');
+  const paper = { title: 'Board paper, section 2', kind: 'document', path: '/Users/sam/Documents/Board paper.md', details: [], action: 'Save', other: '' };
+  const page = () => tab.evaluate(() => ({
+    count: document.querySelector('#review-dialog .doc-count')?.textContent || '',
+    now: [...document.querySelectorAll('#review-dialog .doc-in .now ins')].map((n) => n.textContent),
+    ins: document.querySelectorAll('#review-dialog .doc-in ins').length,
+    del: document.querySelectorAll('#review-dialog .doc-in del').length,
+    folds: [...document.querySelectorAll('#review-dialog .doc-fold')].map((n) => n.textContent),
+    blocks: document.querySelectorAll('#review-dialog .doc-in p, #review-dialog .doc-in li, #review-dialog .doc-in .doc-h1, #review-dialog .doc-in .doc-h2').length,
+    tools: document.querySelector('#review-dialog .doc-tools')?.textContent || '',
+  }));
+  draft = showDraft('p1', 20000, { ...paper, text: paperAfter, before: paperBefore });
+  await tab.waitForTimeout(300);
+  say('a document\'s card shows its words without the marks Markdown uses', !(await tab.locator('.dock .ask-text').innerText()).includes('#') && !(await tab.locator('.dock .ask-text').innerText()).includes('**'));
+  await tab.locator('.dock .head-btn').click();
+  await tab.waitForTimeout(200);
+  say('a document is laid out as a page, with its file above it', (await tab.locator('#review-dialog .doc-h1').innerText()) === 'Board paper' && (await tab.locator('#review-dialog .doc-path').innerText()) === '~/Documents/Board paper.md' && await tab.locator('#review-dialog .doc-in strong').count() === 1);
+  let pg = await page();
+  say('it counts the changes and highlights the one you are on', pg.count === 'Change 1 of 4' && JSON.stringify(pg.now) === '["rose by"]', JSON.stringify(pg));
+  say('the part that did not change folds into one line', JSON.stringify(pg.folds) === '["3 paragraphs, not changed"]', JSON.stringify(pg.folds));
+  await tab.locator('#review-dialog .doc-tools .btn').nth(1).click();
+  pg = await page();
+  say('the arrow moves to the next change', pg.count === 'Change 2 of 4' && JSON.stringify(pg.now) === '[", shown on its own line"]', JSON.stringify(pg));
+  await tab.locator('#review-dialog .doc-tools .btn').nth(0).click();
+  await tab.locator('#review-dialog .doc-tools .btn').nth(0).click();
+  pg = await page();
+  say('before the first change comes the last one, a paragraph that was rewritten', pg.count === 'Change 4 of 4' && await tab.locator('#review-dialog .doc-in p.whole.now').count() === 1 && (await tab.locator('#review-dialog .doc-note').innerText()).startsWith('This paragraph was rewritten.'));
+  await tab.locator('#review-dialog .doc-note .link-btn').click();
+  say('Show what it replaced shows the old paragraph struck through', (await tab.locator('#review-dialog .doc-in p.gone').innerText()) === 'We will keep the board informed as things develop over the coming weeks.');
+  pg = await page();
+  await tab.locator('#review-dialog .doc-fold').click();
+  const opened = await page();
+  say('clicking the folded line opens it', opened.folds.length === 0 && opened.blocks === pg.blocks + 3, `${pg.blocks} to ${opened.blocks}`);
+  await tab.locator('#review-dialog .doc-tools .link-btn').click();
+  pg = await page();
+  say('Hide the marks shows the whole page clean', pg.ins === 0 && pg.del === 0 && pg.count === '' && pg.tools === 'Show what changed', JSON.stringify(pg));
+  await tab.locator('#review-dialog .doc-tools .link-btn').click();
+  await tab.locator('#review-dialog .doc-in p', { hasText: 'The South was flat.' }).click();
+  say('clicking a paragraph gives a box with that paragraph in it', (await tab.locator('#review-dialog textarea.doc-edit').inputValue()) === 'The South was flat.');
+  await tab.locator('#review-dialog textarea.doc-edit').fill('The South was flat, at £1.1m.');
+  await tab.locator('#review-dialog .review-title').click();
+  await tab.waitForTimeout(200);
+  pg = await page();
+  say('what you typed goes into the page and is marked as a change', pg.count.endsWith('of 5') && (await tab.locator('#review-dialog .draft-hint').innerText()).startsWith('Claude will use your version.'), JSON.stringify(pg));
+  await tab.locator('#review-dialog .review-choices .btn.primary').click();
+  answer = (await draft).answer;
+  say('Save gives Claude the document with your change in it', answer?.action === 'Save' && answer.changed === true && answer.text === paperAfter.replace('The South was flat.', 'The South was flat, at £1.1m.'), JSON.stringify(answer).slice(0, 200));
+  await tab.waitForTimeout(300);
+
+  // With nothing to compare it with, a document is a plain page.
+  draft = showDraft('p2', 20000, { ...paper, text: paperAfter });
+  await tab.waitForTimeout(300);
+  await tab.locator('.dock .head-btn').click();
+  pg = await page();
+  say('a document with nothing to compare it with has no marks and no counter', pg.ins === 0 && pg.tools === '' && pg.blocks > 8, JSON.stringify(pg));
+  await tab.locator('#review-dialog .review-choices .btn.primary').click();
+  await draft;
+  await tab.waitForTimeout(300);
+
+  // A document that keeps little of the old one is shown clean, with the old one a click away.
+  draft = showDraft('p3', 20000, { ...paper, text: '# Board paper\n\nEverything here was written again from nothing at all.\n\nNot one sentence survived the second attempt.', before: paperBefore });
+  await tab.waitForTimeout(300);
+  await tab.locator('.dock .head-btn').click();
+  pg = await page();
+  say('a document that was mostly rewritten says so and has no marks', pg.tools === 'Mostly rewrittenShow the version before' && pg.ins === 0, JSON.stringify(pg));
+  await tab.locator('#review-dialog .doc-tools .link-btn').click();
+  say('Show the version before shows the old document', (await tab.locator('#review-dialog .doc-in').innerText()).includes('Headcount stayed at 212.') && (await tab.locator('#review-dialog .doc-tools').innerText()).startsWith('The version before'));
+  await tab.locator('#review-dialog .review-choices .btn.primary').click();
+  await draft;
+  await tab.waitForTimeout(300);
+
   // A terminal shows what it finished with the show_result tool. The tool does not wait.
   const who = await tab.evaluate(() => {
     const own = panels.find((p) => p.running && !p.openedBy && p !== focused);

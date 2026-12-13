@@ -3014,10 +3014,20 @@ function draftRequest({ from, id, draft, waitMs }) {
       details,
       action: draft.action || 'Approve',
       other: draft.other || '',
+      kind: draft.kind === 'document' ? 'document' : 'message', // which of the two layouts shows it
+      path: draft.path || '',
       now: { text: draft.text, details: details.map((x) => x.value) }, // with the user's changes
-      // The draft this terminal showed before, if you asked for changes to it a short while ago.
-      before: panel.draftBefore && Date.now() - panel.draftBefore.at < DRAFT_BEFORE_MS ? panel.draftBefore : null,
+      // What this draft is compared with: the text Claude says it replaces, or else the draft this
+      // terminal showed before, if you asked for changes to it a short while ago.
+      before: draft.before
+        ? { text: draft.before, details: [], given: true }
+        : panel.draftBefore && Date.now() - panel.draftBefore.at < DRAFT_BEFORE_MS
+          ? panel.draftBefore
+          : null,
       showMarks: true, // whether the larger window marks what changed since then
+      // For the document layout: which change you are on, which folded parts you opened, which replaced
+      // blocks you asked to see, and whether you are looking at the version before.
+      doc: { at: 0, open: new Set(), shown: new Set(), old: false },
       waiters: new Set(),
       until: Date.now() + 60000, // set again below, on every ask
       sawWorking: false, // whether its terminal has been seen working since it arrived
@@ -3313,7 +3323,8 @@ function itemSummary(item) {
   }
   if (item.kind === 'draft') {
     // The card shows the start of the draft. The larger window shows all of it, and lets you change it.
-    box.append(el('div', 'ask-title', item.draft.title), el('div', 'ask-text', item.draft.now.text.replace(/\s+/g, ' ')));
+    const start = item.draft.kind === 'document' ? item.draft.now.text.replace(/^\s*(#{1,6}|[-*+>])\s+/gm, '').replace(/[*_`|]/g, '') : item.draft.now.text;
+    box.append(el('div', 'ask-title', item.draft.title), el('div', 'ask-text', start.replace(/\s+/g, ' ')));
     return box;
   }
   const { prompt, call } = item;
@@ -3413,6 +3424,267 @@ function richText(text) {
   return box;
 }
 
+// ---------- A draft laid out as a document ----------
+
+// A draft that is a document, such as a report or a letter, is laid out as a page: headings, paragraphs,
+// lists and tables, read from its Markdown. When there is an earlier version to compare it with, the page
+// marks what changed, the way a word processor does. The parts that did not change fold into one line,
+// and the arrows at the top move from one change to the next. Clicking a paragraph lets you change it.
+
+// The words of a block, with bold, italic and code shown as such. When parts are given, they are the
+// words that stayed, went and came, and the ones that went and came are marked.
+function docWords(node, text, parts) {
+  const pieces = PanelsText.inline(text);
+  const plain = (s) => s.replace(/\*\*|__|`/g, '');
+  // The pieces of the new text between two positions, each in its own style.
+  const range = (from, to) => {
+    const out = [];
+    for (const piece of pieces) {
+      const a = Math.max(from, piece.from);
+      const b = Math.min(to, piece.to);
+      if (b <= a) continue;
+      const words = text.slice(a, b);
+      out.push(piece.style ? el(piece.style === 'link' ? 'span' : piece.style, piece.style === 'link' ? 'doc-link' : null, words) : document.createTextNode(words));
+    }
+    return out;
+  };
+  if (!parts) return node.append(...range(0, text.length));
+  let at = 0;
+  parts.forEach((part, i) => {
+    if (part.type === 'del') return node.append(el('del', null, plain(part.text)));
+    const here = range(at, at + part.text.length);
+    at += part.text.length;
+    if (part.type === 'same') return node.append(...here);
+    if (!here.length) return;
+    const ins = el('ins');
+    const prev = parts[i - 1];
+    // New words that follow the words they replaced get a little room, so the two do not run together.
+    if (prev?.type === 'del' && /[\p{L}\p{N}]/u.test(prev.text) && /^[\p{L}\p{N}]/u.test(part.text)) ins.classList.add('after');
+    ins.append(...here);
+    node.append(ins);
+  });
+}
+
+// One block of the document as it appears on the page.
+function docBlock(block, parts) {
+  if (block.kind === 'rule') return el('hr');
+  if (block.kind === 'code') return el('pre', 'review-code', block.text);
+  if (block.kind === 'table') {
+    const table = el('table');
+    const rows = block.text.split('\n').filter((r) => !/^[\s|:-]+$/.test(r));
+    rows.forEach((row, n) => {
+      const tr = el('tr');
+      for (const cell of row.trim().replace(/^\||\|$/g, '').split('|')) {
+        const td = el(n ? 'td' : 'th');
+        docWords(td, cell.trim());
+        tr.append(td);
+      }
+      table.append(tr);
+    });
+    return table;
+  }
+  const node =
+    block.kind === 'heading' ? el('div', block.level === 1 ? 'doc-h1' : 'doc-h2') : el(block.kind === 'item' ? 'li' : block.kind === 'quote' ? 'blockquote' : 'p');
+  if (block.kind === 'heading') node.setAttribute('role', 'heading');
+  docWords(node, block.text, parts);
+  return node;
+}
+
+// When a block of a document is marked word by word, and when it is shown whole as rewritten. A block is
+// shown whole when it keeps less than two fifths of its words, or when it has more than five separate
+// changes. In a real one-page edit, paragraphs with one to four changes read well as marks, and those with
+// eleven or more were a tangle. That edit is kept in test/fixtures for trying other values.
+const DOC_RULES = { minAlike: 0.4, maxChanges: 5 };
+
+const DOC_NOUN = { para: 'paragraph', quote: 'paragraph', heading: 'heading', item: 'line', table: 'table', code: 'block' };
+
+// "4 paragraphs and a table, not changed", for a run of blocks that fold away.
+function docFoldWords(list) {
+  const count = (kinds) => list.filter((b) => kinds.includes(b.kind)).length;
+  const say = (n, one, many) => (n === 1 ? one : n ? `${n} ${many}` : '');
+  const parts = [
+    say(count(['para', 'quote']), '1 paragraph', 'paragraphs'),
+    say(count(['heading']), '1 heading', 'headings'),
+    say(count(['item']), '1 list line', 'list lines'),
+    say(count(['table']), 'a table', 'tables'),
+    say(count(['code']), 'a block of code', 'blocks of code'),
+  ].filter(Boolean);
+  const all = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0] || 'A line';
+  return `${all}, not changed`;
+}
+
+function documentView(d) {
+  const wrap = el('div', 'doc');
+  const top = el('div', 'draft-top doc-top');
+  if (d.path) top.append(el('span', 'doc-path', tildePath(d.path)));
+  const tools = el('span', 'doc-tools');
+  top.append(tools);
+  const page = el('div', 'doc-page');
+  const inner = el('div', 'doc-in');
+  page.append(inner);
+  wrap.append(top, page);
+
+  // Draws the window again where it was, and optionally brings the change you are on into view.
+  const redraw = (toChange) => {
+    const where = reviewDialog.querySelector('.review-body')?.scrollTop || 0;
+    review.sig = review.body = '';
+    drawReview();
+    const body = reviewDialog.querySelector('.review-body');
+    if (body) body.scrollTop = where;
+    if (toChange) reviewDialog.querySelector('.doc-page .now')?.scrollIntoView({ block: 'center' });
+  };
+  const link = (words, click) => {
+    const b = el('button', 'link-btn', words);
+    b.type = 'button';
+    b.addEventListener('click', click);
+    return b;
+  };
+
+  const entries = d.before ? PanelsText.diffBlocks(d.before.text, d.now.text, DOC_RULES) : null;
+  const changes = entries ? entries.filter((e) => e.type !== 'same') : [];
+  // A document that keeps little of the old one is shown clean, because marking nearly all of it would not help.
+  const rewritten = changes.length > 0 && PanelsText.keptOfDocument(entries) < DRAFT_KEPT;
+  const marked = changes.length > 0 && !rewritten && d.showMarks;
+  d.doc.at = Math.min(Math.max(d.doc.at, 0), Math.max(changes.length - 1, 0));
+
+  if (rewritten) {
+    tools.append(d.doc.old ? 'The version before' : 'Mostly rewritten', link(d.doc.old ? 'Show the new version' : 'Show the version before', () => ((d.doc.old = !d.doc.old), redraw())));
+  } else if (changes.length) {
+    if (marked) {
+      const step = (by, arrow, words) => {
+        const b = el('button', 'btn', arrow);
+        b.type = 'button';
+        b.title = words;
+        b.setAttribute('aria-label', words);
+        b.disabled = changes.length < 2;
+        b.addEventListener('click', () => {
+          d.doc.at = (d.doc.at + by + changes.length) % changes.length;
+          redraw(true);
+        });
+        return b;
+      };
+      tools.append(el('span', 'doc-count', `Change ${d.doc.at + 1} of ${changes.length}`), step(-1, '↑', 'Previous change'), step(1, '↓', 'Next change'));
+    }
+    tools.append(link(d.showMarks ? 'Hide the marks' : 'Show what changed', () => ((d.showMarks = !d.showMarks), redraw())));
+  }
+
+  // Blocks go onto the page one after another. Lines of a list are gathered into one list.
+  let list = null;
+  const place = (node, block) => {
+    if (block.kind !== 'item') {
+      list = null;
+      return inner.append(node);
+    }
+    const tag = block.ordered ? 'ol' : 'ul';
+    if (!list || list.tagName.toLowerCase() !== tag) {
+      list = el(tag);
+      inner.append(list);
+    }
+    list.append(node);
+  };
+  // Clicking a block of the draft itself gives a box with its own lines to change.
+  const editable = (node, block) => {
+    node.classList.add('doc-can');
+    node.addEventListener('click', (e) => {
+      if (e.target.closest('button') || window.getSelection()?.toString()) return;
+      const lines = d.now.text.split('\n');
+      const box = el('textarea', 'doc-edit');
+      box.value = lines.slice(block.from, block.to + 1).join('\n');
+      box.spellcheck = true;
+      box.setAttribute('aria-label', 'This part of the draft');
+      box.addEventListener('blur', () => {
+        lines.splice(block.from, block.to - block.from + 1, ...box.value.split('\n'));
+        d.now.text = lines.join('\n');
+        redraw();
+      });
+      if (block.kind === 'item') node.replaceChildren(box);
+      else node.replaceWith(box);
+      box.focus();
+    });
+  };
+
+  if (!marked) {
+    // The plain page: the new version, or the version before when you asked to see it.
+    const old = rewritten && d.doc.old;
+    for (const block of PanelsText.blocks(old ? d.before.text : d.now.text)) {
+      const node = docBlock(block);
+      if (!old) editable(node, block);
+      place(node, block);
+    }
+    return wrap;
+  }
+
+  // Which blocks show: the changed ones, the block before and after each, and the heading each sits
+  // under. A run of three or more others folds into one line, unless you have opened it.
+  const show = entries.map((e) => e.type !== 'same');
+  entries.forEach((e, i) => {
+    if (e.type === 'same') return;
+    if (i > 0) show[i - 1] = true;
+    if (i < entries.length - 1) show[i + 1] = true;
+  });
+  if (entries[0]?.block?.kind === 'heading') show[0] = true;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (!show[i]) continue;
+    for (let h = i - 1; h >= 0; h--) {
+      if (entries[h].block?.kind !== 'heading') continue;
+      show[h] = true;
+      break;
+    }
+  }
+  let k = 0; // the number of the change, for the arrows
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    if (!show[i]) {
+      let end = i;
+      while (end + 1 < entries.length && !show[end + 1]) end++;
+      if (end - i + 1 >= 3 && !d.doc.open.has(i)) {
+        const run = entries.slice(i, end + 1).map((x) => x.block);
+        const fold = el('button', 'doc-fold', docFoldWords(run));
+        fold.type = 'button';
+        fold.title = 'Show this part';
+        const start = i;
+        fold.addEventListener('click', () => (d.doc.open.add(start), redraw()));
+        list = null;
+        inner.append(fold);
+        i = end;
+        continue;
+      }
+      for (let j = i; j <= end; j++) show[j] = true;
+    }
+    if (e.type === 'same') {
+      const node = docBlock(e.block);
+      editable(node, e.block);
+      place(node, e.block);
+      continue;
+    }
+    const now = k === d.doc.at;
+    const number = k++;
+    if (e.type === 'del' || (e.type === 'rewritten' && d.doc.shown.has(number))) {
+      const gone = docBlock(e.old);
+      gone.classList.add('gone');
+      if (now && e.type === 'del') gone.classList.add('now');
+      place(gone, e.old);
+      if (e.type === 'del') continue;
+    }
+    const node = docBlock(e.block, e.type === 'changed' ? e.parts : null);
+    if (e.type !== 'changed') node.classList.add('whole');
+    else if (!e.parts.some((p) => p.type === 'add')) node.classList.add('only-gone');
+    if (now) node.classList.add('now');
+    editable(node, e.block);
+    place(node, e.block);
+    if (e.type === 'rewritten') {
+      const note = el('div', 'doc-note', `This ${DOC_NOUN[e.block.kind] || 'part'} was rewritten.`);
+      note.append(link(d.doc.shown.has(number) ? 'Hide what it replaced' : 'Show what it replaced', () => {
+        if (!d.doc.shown.delete(number)) d.doc.shown.add(number);
+        redraw();
+      }));
+      if (e.block.kind === 'item') node.append(note);
+      else inner.append(note);
+    }
+  }
+  return wrap;
+}
+
 // One thing a terminal made or changed: its name, a few words about it, and a button that opens it.
 function madeRow(panel, m) {
   const row = el('div', 'result-row');
@@ -3478,7 +3750,7 @@ function reviewBody(item) {
     });
     const drawHint = () => {
       if (draftChanged(d)) hint.replaceChildren('Claude will use your version.', back);
-      else hint.replaceChildren('Click the text to change it.');
+      else hint.replaceChildren(d.kind === 'document' ? 'Click a paragraph to change it.' : 'Click the text to change it.');
     };
     if (d.details.length) {
       const grid = el('div', 'draft-details');
@@ -3500,6 +3772,11 @@ function reviewBody(item) {
         grid.append(el('span', 'draft-label', x.label), input);
       });
       box.append(grid);
+    }
+    if (d.kind === 'document') {
+      drawHint();
+      box.append(documentView(d), hint);
+      return box;
     }
     const text = el('textarea', 'draft-text');
     text.value = d.now.text;
@@ -3536,7 +3813,7 @@ function reviewBody(item) {
           const mark = el(part.type === 'del' ? 'del' : 'ins', null, part.text);
           // New words that follow the words they replaced get a little room, so the two do not run together.
           const prev = marks[i - 1];
-          if (part.type === 'add' && prev?.type === 'del' && /[\p{L}\p{N}]/u.test(prev.text)) mark.classList.add('after');
+          if (part.type === 'add' && prev?.type === 'del' && /[\p{L}\p{N}]/u.test(prev.text) && /^[\p{L}\p{N}]/u.test(part.text)) mark.classList.add('after');
           view.append(mark);
         });
         view.addEventListener('click', () => redraw(false, true));
