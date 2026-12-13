@@ -8,6 +8,8 @@ const { execFile, spawn } = require('child_process');
 const http = require('http');
 const { describeTool, resultText } = require('./lib/transcript');
 const worklog = require('./lib/worklog');
+const readline = require('readline');
+const { scanChanges } = require('./lib/changes');
 const { createTaskStore } = require('./lib/tasks');
 
 // A separate settings folder can be set for testing, so a test copy never touches the installed app's settings.
@@ -172,7 +174,9 @@ function panelsPrompt(number, name) {
     'with their full paths or links, what you checked, and what you did not do or could not check. The app ' +
     'shows it as a card with a button that opens each thing you made, and keeps it with the job, so the user ' +
     'can see what was done without reading your terminal. Be plain about what is not done. Do not call it for ' +
-    'an answer to a question, or for a small change the user watched you make. After it, keep your reply short.';
+    'an answer to a question, or for a small change the user watched you make. After it, keep your reply short.\n\n' +
+    'When you change a file, use your own editing tools and not a shell command where you can. The app shows ' +
+    'the user what changed from the record those tools leave, and a shell command leaves none.';
   if (settings.autoCVs !== false) {
     text +=
       '\n\nThe app keeps a short CV for past and present sessions. When you start a substantial new task, call the ' +
@@ -904,6 +908,33 @@ ipcMain.handle('sessions:activity', (_e, ids) => {
     try { result[id] = { ...readActivity(file), ...readWork(file) }; } catch {}
   }
   return result;
+});
+
+// What one session did to one file: its text before the session touched it and as the session left it,
+// read from the saved session. The window uses it to show a document with what changed marked on it.
+// With lastTurn it covers only what changed since the user's last message, and with since only what
+// changed from that time on. If nothing changed in that time, the whole session is used instead.
+const CHANGES_MAX = 400000; // longer documents are not sent to the window
+
+ipcMain.handle('session:changes', async (_e, { sessionId, file, lastTurn, since }) => {
+  if (!sessionId || typeof file !== 'string' || !path.isAbsolute(file)) return null;
+  if (!sessionFiles.has(sessionId)) listSessions();
+  const saved = sessionFiles.get(sessionId);
+  if (!saved) return null;
+  const read = async (scope) => {
+    const scan = scanChanges({ file, ...scope });
+    const lines = readline.createInterface({ input: fs.createReadStream(saved, 'utf8'), crlfDelay: Infinity });
+    for await (const line of lines) scan.line(line);
+    return scan.done();
+  };
+  try {
+    const found = (await read({ lastTurn: Boolean(lastTurn), since: Number(since) || 0 })) || (lastTurn || since ? await read({}) : null);
+    if (!found || found.after === null) return null;
+    if (found.before.length > CHANGES_MAX || found.after.length > CHANGES_MAX) return { tooLong: true };
+    return found;
+  } catch {
+    return null;
+  }
 });
 
 // ---------- Copying Claude's last reply (⌘⇧C) ----------
