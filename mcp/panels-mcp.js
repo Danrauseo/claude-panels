@@ -204,8 +204,8 @@ const TOOLS = [
     name: 'show_draft',
     description:
       'Show the user a draft of something you wrote that will go out in their name or be saved as theirs, and ' +
-      'wait for their answer. Use it for an email, a message, a post, a letter, a comment, a commit message or a ' +
-      'pull request description. The app shows the draft as a card that the user can read in full from any ' +
+      'wait for their answer. Use it for an email, a message, a post, a letter, a comment, a commit message, a ' +
+      'pull request description, or a document or a change to one that they want to see before it is saved. The app shows the draft as a card that the user can read in full from any ' +
       'terminal. They can change the text, approve it, or tell you what to change. The result says which they ' +
       'did, and gives you their version if they changed it. Use this instead of AskUserQuestion whenever the ' +
       'thing to approve is a piece of writing. The call can wait a long time for the user. If the result says ' +
@@ -226,6 +226,16 @@ const TOOLS = [
         },
         action: { type: 'string', description: 'The words on the main button, which say what you will do when the user approves, for example "Send", "Post" or "Commit". Defaults to "Approve".' },
         other_action: { type: 'string', description: 'A second button, when there is another sensible thing to do with the draft, for example "Save as a draft". Leave it out otherwise.' },
+        kind: {
+          type: 'string',
+          enum: ['message', 'document'],
+          description: 'How to lay it out. "message" for an email, a message, a comment or a commit message. "document" for a report, a paper, a letter or notes: the text is shown as a page, so write it in Markdown, with # for headings and - for lists.',
+        },
+        path: { type: 'string', description: 'For a document, the full path of the file it will be saved to.' },
+        before: {
+          type: 'string',
+          description: 'When you are changing something that already exists, its whole text as it is now. The app then marks what your version changes, so the user does not have to read it all again. Give the same part of the document as in text.',
+        },
         draft_id: { type: 'string', description: 'Only for waiting longer on a draft you have already shown. Give the id from the earlier result and nothing else.' },
       },
     },

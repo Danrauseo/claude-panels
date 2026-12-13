@@ -1081,6 +1081,53 @@ dialog.review[open] { display: flex; flex-direction: column; }
 /* A changed detail is highlighted only as far as its words go, like the marks in the text. */
 .draft-detail.changed { background: rgb(var(--accent-rgb) / 0.15); field-sizing: content; justify-self: start; max-width: 100%; min-width: 3ch; }
 .draft-detail.changed:focus { background: var(--sunken); min-width: 12ch; }
+/* A draft laid out as a document: a page of headings, paragraphs and lists. The change you are on is
+   highlighted more strongly than the others, and that highlight is the only thing that shows where you are. */
+.doc-top { gap: 8px; }
+.doc-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--mono); }
+.doc-tools { margin-left: auto; flex: none; display: flex; align-items: center; gap: 8px; }
+.doc-tools .btn { width: 26px; height: 24px; padding: 0; }
+.doc-tools .link-btn { margin-left: 2px; }
+.doc-count { font-variant-numeric: tabular-nums; }
+.doc-page { padding: 28px 0 20px; background: var(--sunken); border: 1px solid var(--border); border-radius: var(--r2); }
+.doc-in { max-width: 600px; margin: 0 auto; padding: 0 28px; font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
+.doc-in > :first-child { margin-top: 0; }
+.doc-h1 { margin: 22px 0 12px; font-size: 15px; font-weight: 600; line-height: 1.4; letter-spacing: -0.005em; }
+.doc-h2 { margin: 20px 0 6px; font-weight: 600; }
+.doc-in p { margin: 0 0 10px; white-space: pre-line; }
+.doc-in ul, .doc-in ol { margin: 0 0 10px; padding-left: 20px; }
+.doc-in li { margin-bottom: 3px; }
+.doc-in blockquote { margin: 0 0 10px; padding-left: 12px; border-left: 2px solid var(--border); color: var(--muted); white-space: pre-line; }
+.doc-in table { margin: 0 0 12px; border-collapse: collapse; }
+.doc-in th, .doc-in td { padding: 5px 16px 5px 0; text-align: left; font-weight: 400; border-bottom: 1px solid var(--border); }
+.doc-in th { font-size: 12px; color: var(--muted); }
+.doc-in hr { margin: 16px 0; border: 0; border-top: 1px solid var(--border); }
+.doc-in code { font-size: 13px; background: rgb(var(--ink) / 0.07); padding: 1px 4px; border-radius: 4px; }
+.doc-in strong { font-weight: 600; }
+.doc-in .review-code { margin: 0 0 12px; }
+.doc-can { cursor: text; }
+.doc-in del { color: var(--muted); text-decoration-color: rgb(var(--ink) / 0.35); }
+.doc-in ins { text-decoration: none; background: rgb(var(--accent-rgb) / 0.15); border-radius: 3px; padding: 1px 0; }
+.doc-in ins.after { margin-left: 0.28em; }
+.doc-in .now ins { background: rgb(var(--accent-rgb) / 0.4); }
+/* A block that is new, or was rewritten, is highlighted as a whole. */
+.doc-in .whole { background: rgb(var(--accent-rgb) / 0.15); border-radius: 5px; box-shadow: 0 0 0 5px rgb(var(--accent-rgb) / 0.15); }
+.doc-in .whole.now { background: rgb(var(--accent-rgb) / 0.4); box-shadow: 0 0 0 5px rgb(var(--accent-rgb) / 0.4); }
+/* Two highlighted blocks in a row keep a clear line of page between them. */
+.doc-in p.whole, .doc-in .doc-h1.whole, .doc-in .doc-h2.whole, .doc-in blockquote.whole { margin-bottom: 18px; }
+.doc-in .whole + .doc-note { margin-top: -10px; }
+/* A block that went, and a change that only took words out, have no new words to highlight. When one of
+   them is the change you are on, the words that went carry the quieter highlight. */
+.doc-in .gone { color: var(--muted); text-decoration: line-through; text-decoration-color: rgb(var(--ink) / 0.35); }
+.doc-in .gone.now, .doc-in .only-gone.now del { background: rgb(var(--accent-rgb) / 0.15); border-radius: 3px; }
+.doc-note { display: flex; align-items: center; gap: 8px; margin: -2px 0 12px; font-size: 12px; line-height: 1.4; color: var(--faint); }
+.doc-in li .doc-note { margin: 2px 0 4px; }
+.doc-note .link-btn { font-size: 12px; }
+.doc-fold { display: flex; align-items: center; gap: 10px; width: 100%; margin: 14px 0; padding: 2px 0; font: inherit; font-size: 12px; color: var(--faint); background: none; border: 0; cursor: pointer; }
+.doc-fold::before, .doc-fold::after { content: ''; flex: 1; border-top: 1px dashed rgb(var(--ink) / 0.14); }
+.doc-fold:hover { color: var(--muted); }
+.doc-edit { display: block; box-sizing: border-box; width: calc(100% + 22px); margin: 0 -11px 10px; padding: 6px 10px; field-sizing: content; min-height: 34px; resize: none; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--focus); border-radius: var(--r2); outline: none; }
+.doc-in li .doc-edit { width: 100%; margin: 0 0 4px; }
 .draft-hint { display: flex; align-items: center; gap: 10px; min-height: 20px; margin-top: 8px; font-size: 12px; color: var(--muted); }
 .draft-say { flex: 1; min-width: 180px; height: 30px; padding: 0 10px; background: var(--sunken); border-color: var(--border); }
 .draft-say::placeholder { color: var(--faint); }
