@@ -164,7 +164,13 @@ function panelsPrompt(number, name) {
     'word for what you will do when they approve, such as Send. The app shows the draft as a card the user can ' +
     'read and answer from any terminal, and they can change the text themselves. The result tells you whether ' +
     'they approved it, what they changed, or what they want changed. When they approve, carry on without asking ' +
-    'again, and use their version if they changed it.';
+    'again, and use their version if they changed it.\n\n' +
+    'When you finish a piece of work that made, changed or sent something, call the panels show_result tool ' +
+    'once, just before your last reply. Give it one sentence that says what is now true, the things you made ' +
+    'with their full paths or links, what you checked, and what you did not do or could not check. The app ' +
+    'shows it as a card with a button that opens each thing you made, and keeps it with the job, so the user ' +
+    'can see what was done without reading your terminal. Be plain about what is not done. Do not call it for ' +
+    'an answer to a question, or for a small change the user watched you make. After it, keep your reply short.';
   if (settings.autoCVs !== false) {
     text +=
       '\n\nThe app keeps a short CV for past and present sessions. When you start a substantial new task, call the ' +
@@ -537,7 +543,7 @@ function startControlServer() {
     if (req.headers.authorization !== `Bearer ${token}`) return reply(403, { error: 'Not allowed.' });
     let body = '';
     // A draft carries its whole text, so it may be much longer than the other requests.
-    const longest = req.url === '/draft' ? 600000 : 20000;
+    const longest = req.url === '/draft' ? 600000 : req.url === '/result' ? 60000 : 20000;
     for await (const chunk of req) {
       body += chunk;
       if (body.length > longest) return reply(413, { error: 'The request is too long.' });
@@ -560,6 +566,8 @@ function startControlServer() {
       // server asks again until the user has answered.
       if (req.url === '/draft') return reply(200, await askWindow('draft', args, 70000));
       if (req.url === '/draft-drop') return reply(200, await askWindow('draft-drop', args));
+      // A result does not wait for the user. The window takes it and answers at once.
+      if (req.url === '/result') return reply(200, await askWindow('result', args));
       reply(404, { error: 'Unknown request.' });
     } catch (err) {
       reply(400, { error: err.message });
@@ -1335,7 +1343,9 @@ function createWindow() {
     });
     if (choice === 0) {
       confirmedClose = true;
-      app.quit();
+      // Quit once this close has finished being refused. Asked for any sooner, the quit is ignored,
+      // and Quit had to be chosen a second time.
+      setImmediate(() => app.quit());
     }
   });
 

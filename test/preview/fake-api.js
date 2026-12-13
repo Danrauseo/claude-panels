@@ -33,7 +33,9 @@
     setSettings: async (changes) => Object.assign(settings, changes),
     chooseFolder: async () => null,
     folderExists: async () => true,
-    openFile: async () => {},
+    openFile: async (target) => {
+      fake.opened = target;
+    },
     listSessions: async () => fake.sessions,
     sessionActivity: async (ids) => Object.fromEntries(ids.map((id) => [id, fake.activity[id] || {}])),
     sessionMentions: async () => ({}),

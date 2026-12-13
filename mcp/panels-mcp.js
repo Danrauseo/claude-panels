@@ -12,6 +12,7 @@ const { execFile } = require('child_process');
 const { findSessionFile, readTranscript, searchTranscript, formatTranscript } = require('../lib/transcript');
 const { rankExperts } = require('../lib/experts');
 const { cleanDraft, draftResult, stillWaiting } = require('../lib/draft');
+const { cleanResult, resultShown } = require('../lib/result');
 
 const REGISTRY = process.env.CLAUDE_PANELS_REGISTRY; // the terminals open in the app
 const CVS = process.env.CLAUDE_PANELS_CVS; // the CVs the app keeps for sessions
@@ -227,6 +228,38 @@ const TOOLS = [
         other_action: { type: 'string', description: 'A second button, when there is another sensible thing to do with the draft, for example "Save as a draft". Leave it out otherwise.' },
         draft_id: { type: 'string', description: 'Only for waiting longer on a draft you have already shown. Give the id from the earlier result and nothing else.' },
       },
+    },
+  },
+  {
+    name: 'show_result',
+    description:
+      'Show the user what you have finished, when you finish a piece of work that made, changed or sent ' +
+      'something. Call it once, just before your last reply. The app shows it as a card the user can read from ' +
+      'any terminal, with a button that opens each thing you made, and keeps it with the job. It does not wait ' +
+      'for an answer. Be plain about what is not done: the user relies on this to know what is left. Do not ' +
+      'call it for an answer to a question, or for a small change the user watched you make.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'One sentence that says what is now true, for example "The third quarter numbers are with Priya". Not a list of what you did.' },
+        made: {
+          type: 'array',
+          description: 'The things you made, changed or sent, most important first. Leave it out if there are none.',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', description: 'What it is, for example "Q3 summary.xlsx" or "Email to Priya Shah".' },
+              note: { type: 'string', description: 'A few words on where it is or what happened to it, for example "Board pack folder" or "Sent at 14:02".' },
+              path: { type: 'string', description: 'The full path, when it is a file or folder on this Mac. The user gets a button that opens it.' },
+              url: { type: 'string', description: 'A web link, when it is something online, such as a pull request or a document.' },
+            },
+            required: ['name'],
+          },
+        },
+        checked: { type: 'array', items: { type: 'string' }, description: 'What you checked and how, one short sentence each, for example "The totals match the ledger export". Only what you really checked.' },
+        not_done: { type: 'array', items: { type: 'string' }, description: 'What you did not do, could not check, or left for the user, one short sentence each. Leave it out only when nothing is left.' },
+      },
+      required: ['title'],
     },
   },
   {
@@ -636,6 +669,10 @@ async function callTool(name, args, requestId) {
   if (name === 'wait_for_report') return waitForReport(args);
   if (name === 'schedule_task') return scheduleTask(args);
   if (name === 'show_draft') return showDraft(args, requestId);
+  if (name === 'show_result') {
+    const r = await askApp('/result', { from: SELF, result: cleanResult(args) });
+    return resultShown(r.quiet);
+  }
   if (name === 'list_scheduled_tasks') return listScheduledTasks();
   if (name === 'ask_advisor') return askAdvisor(args);
   if (name === 'report_back') {
