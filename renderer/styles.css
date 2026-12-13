@@ -1294,6 +1294,13 @@ dialog.review[open] { display: flex; flex-direction: column; }
 /* A tool in use, or waiting for you, has a small disc in that state's colour after its name. */
 .map-trow.on .k::after, .map-trow.pending .k::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--work); vertical-align: 1px; }
 .map-trow.pending .k::after { background: var(--ask); }
+/* A document the terminal changed, listed under Files. Clicking it shows the changes as a page. */
+.map-doc { height: 24px; display: flex; align-items: center; gap: 7px; padding: 0 4px 0 19px; margin-left: -4px; font-size: 12px; border-radius: var(--r1); cursor: pointer; min-width: 0; }
+.map-doc:hover { background: var(--btn); }
+.map-doc .k { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.map-doc .v { flex: none; color: var(--muted); }
+.map-doc:hover .v { color: var(--text); }
+.map-doc-more { padding-left: 15px; font-size: 12px; line-height: 20px; color: var(--faint); }
 .map-cmds { display: flex; flex-direction: column; margin: 2px 0 4px; padding: 6px 8px; background: var(--sunken); border: 1px solid var(--border); border-radius: var(--r2); font: 12px/18px var(--mono); color: var(--muted); }
 .map-cmds .c { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .map-cmds .c::before { content: '$ '; color: var(--faint); }
