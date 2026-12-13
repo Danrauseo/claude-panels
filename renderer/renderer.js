@@ -2970,6 +2970,26 @@ const draftAnswers = new Map(); // a draft's id -> { answer, at }, kept until th
 
 const draftChanged = (d) => d.now.text !== d.text || d.details.some((x, i) => d.now.details[i] !== x.value);
 
+// When you say what to change in a draft, Claude shows a new one. The app keeps the one you last saw, so
+// the new one can mark what is different: the words that went are struck through and the new words are
+// highlighted. It is kept for half an hour, and until a draft from that terminal is approved.
+const DRAFT_BEFORE_MS = 30 * 60 * 1000;
+// A new draft that keeps less than this share of its words from the last one is a new piece of writing.
+const DRAFT_KEPT = 0.4;
+
+function rememberDraft(d) {
+  d.panel.draftBefore = { text: d.now.text, details: d.details.map((x, i) => ({ label: x.label, value: d.now.details[i] })), at: Date.now() };
+}
+
+// The parts of a draft's text with what changed since the draft before, or null when there is nothing
+// useful to mark: no draft before, nothing changed, or too little kept.
+function draftMarks(d) {
+  if (!d.before) return null;
+  const parts = PanelsText.diffWords(d.before.text, d.now.text);
+  if (!parts || !PanelsText.changed(parts) || PanelsText.kept(parts) < DRAFT_KEPT) return null;
+  return parts;
+}
+
 // The tool server asks about once a minute until the user has answered. The first ask brings the draft.
 // Later asks bring only its id.
 function draftRequest({ from, id, draft, waitMs }) {
@@ -2995,6 +3015,9 @@ function draftRequest({ from, id, draft, waitMs }) {
       action: draft.action || 'Approve',
       other: draft.other || '',
       now: { text: draft.text, details: details.map((x) => x.value) }, // with the user's changes
+      // The draft this terminal showed before, if you asked for changes to it a short while ago.
+      before: panel.draftBefore && Date.now() - panel.draftBefore.at < DRAFT_BEFORE_MS ? panel.draftBefore : null,
+      showMarks: true, // whether the larger window marks what changed since then
       waiters: new Set(),
       until: Date.now() + 60000, // set again below, on every ask
       sawWorking: false, // whether its terminal has been seen working since it arrived
@@ -3022,6 +3045,8 @@ function dropDraft(d) {
   const i = drafts.indexOf(d);
   if (i < 0) return;
   drafts.splice(i, 1);
+  // You may go on to say what to change in the terminal itself, so the next draft still marks its changes.
+  if (panels.includes(d.panel)) rememberDraft(d);
   for (const done of [...d.waiters]) done(null);
 }
 
@@ -3058,6 +3083,9 @@ function answerDraft(item, how) {
     details: d.details.map((x, i) => ({ label: x.label, value: d.now.details[i] })),
   };
   drafts.splice(drafts.indexOf(d), 1);
+  // A draft you asked to have changed is the one the next draft is compared with. An approved one is finished.
+  if (say) rememberDraft(d);
+  else d.panel.draftBefore = null;
   draftAnswers.set(d.id, { answer, at: Date.now() });
   for (const done of [...d.waiters]) done(answer);
   scanApprovals();
@@ -3459,6 +3487,12 @@ function reviewBody(item) {
         input.type = 'text';
         input.value = d.now.details[i];
         input.setAttribute('aria-label', x.label);
+        // A detail that differs from the draft before is highlighted, and its tip says what it was.
+        const was = d.before?.details.find((b) => b.label === x.label);
+        if (was && was.value !== d.now.details[i]) {
+          input.classList.add('changed');
+          input.title = `Was: ${was.value}`;
+        }
         input.addEventListener('input', () => {
           d.now.details[i] = input.value;
           drawHint();
@@ -3476,6 +3510,40 @@ function reviewBody(item) {
       drawHint();
     });
     drawHint();
+
+    // A second draft marks what changed since the one before. The marks are for reading, so clicking the
+    // text, or hiding the marks, gives the box you can type in.
+    const marks = draftMarks(d);
+    if (marks) {
+      const redraw = (show, focus) => {
+        d.showMarks = show;
+        review.sig = review.body = '';
+        drawReview();
+        if (focus) reviewDialog.querySelector('.draft-text')?.focus();
+      };
+      const top = el('div', 'draft-top');
+      const toggle = el('button', 'link-btn', d.showMarks ? 'Hide the marks' : 'Show what changed');
+      toggle.type = 'button';
+      toggle.addEventListener('click', () => redraw(!d.showMarks, false));
+      if (d.showMarks) top.append('What changed since the draft before');
+      top.append(toggle);
+      box.append(top);
+      if (d.showMarks) {
+        const view = el('div', 'draft-text draft-marks');
+        view.setAttribute('aria-label', 'The draft, with what changed since the draft before');
+        marks.forEach((part, i) => {
+          if (part.type === 'same') return view.append(part.text);
+          const mark = el(part.type === 'del' ? 'del' : 'ins', null, part.text);
+          // New words that follow the words they replaced get a little room, so the two do not run together.
+          const prev = marks[i - 1];
+          if (part.type === 'add' && prev?.type === 'del' && /[\p{L}\p{N}]/u.test(prev.text)) mark.classList.add('after');
+          view.append(mark);
+        });
+        view.addEventListener('click', () => redraw(false, true));
+        box.append(view, hint);
+        return box;
+      }
+    }
     box.append(text, hint);
     return box;
   }

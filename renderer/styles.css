@@ -1069,6 +1069,18 @@ dialog.review[open] { display: flex; flex-direction: column; }
 .draft-detail:focus { border-color: var(--focus); background: var(--sunken); }
 .draft-text { display: block; box-sizing: border-box; width: 100%; min-height: 96px; field-sizing: content; resize: none; padding: 14px 16px; line-height: 1.6; background: var(--sunken); border-color: var(--border); overflow-wrap: anywhere; }
 .draft-text:focus, .draft-say:focus { border-color: var(--focus); }
+/* A second draft marks what changed since the one before, the way a word processor does. The words
+   that went are struck through and quiet. The new words are highlighted in the accent colour. */
+.draft-top { display: flex; align-items: center; min-height: 20px; margin: 0 0 6px; font-size: 12px; color: var(--muted); }
+.draft-top .link-btn { margin-left: auto; font-size: 12px; }
+.draft-marks { white-space: pre-wrap; cursor: text; }
+.draft-marks del { color: var(--muted); text-decoration-color: rgb(var(--ink) / 0.35); }
+.draft-marks ins { text-decoration: none; background: rgb(var(--accent-rgb) / 0.15); border-radius: 3px; padding: 1px 0; }
+/* Words that went, followed at once by the words that replaced them, need a little room between them. */
+.draft-marks ins.after { margin-left: 0.28em; }
+/* A changed detail is highlighted only as far as its words go, like the marks in the text. */
+.draft-detail.changed { background: rgb(var(--accent-rgb) / 0.15); field-sizing: content; justify-self: start; max-width: 100%; min-width: 3ch; }
+.draft-detail.changed:focus { background: var(--sunken); min-width: 12ch; }
 .draft-hint { display: flex; align-items: center; gap: 10px; min-height: 20px; margin-top: 8px; font-size: 12px; color: var(--muted); }
 .draft-say { flex: 1; min-width: 180px; height: 30px; padding: 0 10px; background: var(--sunken); border-color: var(--border); }
 .draft-say::placeholder { color: var(--faint); }
