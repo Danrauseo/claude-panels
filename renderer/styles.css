@@ -1059,6 +1059,19 @@ dialog.review[open] { display: flex; flex-direction: column; }
 .review-code.diff .del { color: var(--wrong); background: rgb(220 90 100 / 0.1); }
 .review-code.diff .add { color: var(--work); background: rgb(var(--work-rgb) / 0.09); }
 
+/* A draft to read, change and approve. The details and the text look like plain text until you point at
+   them or click in, and then they are fields. */
+.draft-details { display: grid; grid-template-columns: max-content 1fr; gap: 1px 10px; align-items: center; margin: 0 0 12px -7px; }
+.draft-label { color: var(--muted); padding-left: 7px; }
+.draft-detail, .draft-text, .draft-say { font: inherit; font-size: 13px; color: var(--text); border: 1px solid transparent; border-radius: var(--r2); outline: none; }
+.draft-detail { height: 26px; padding: 0 6px; background: none; min-width: 0; text-overflow: ellipsis; transition: border-color 0.12s, background-color 0.12s; }
+.draft-detail:hover { border-color: var(--border); }
+.draft-detail:focus { border-color: var(--focus); background: var(--sunken); }
+.draft-text { display: block; box-sizing: border-box; width: 100%; min-height: 96px; field-sizing: content; resize: none; padding: 14px 16px; line-height: 1.6; background: var(--sunken); border-color: var(--border); overflow-wrap: anywhere; }
+.draft-text:focus, .draft-say:focus { border-color: var(--focus); }
+.draft-hint { display: flex; align-items: center; gap: 10px; min-height: 20px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+.draft-say { flex: 1; min-width: 180px; height: 30px; padding: 0 10px; background: var(--sunken); border-color: var(--border); }
+.draft-say::placeholder { color: var(--faint); }
 .review-choices { flex: none; display: flex; flex-wrap: wrap; gap: 6px; max-height: 42vh; overflow: auto; padding: 12px 18px; border-top: 1px solid var(--border); }
 .review-choices:has(> .review-choice) { flex-direction: column; flex-wrap: nowrap; }
 .review-choice { height: auto; min-height: 38px; justify-content: flex-start; align-items: flex-start; gap: 10px; padding: 9px 12px; text-align: left; white-space: normal; }

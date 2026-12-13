@@ -11,6 +11,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 const { findSessionFile, readTranscript, searchTranscript, formatTranscript } = require('../lib/transcript');
 const { rankExperts } = require('../lib/experts');
+const { cleanDraft, draftResult, stillWaiting } = require('../lib/draft');
 
 const REGISTRY = process.env.CLAUDE_PANELS_REGISTRY; // the terminals open in the app
 const CVS = process.env.CLAUDE_PANELS_CVS; // the CVs the app keeps for sessions
@@ -23,6 +24,7 @@ const OWN_SESSION = process.env.CLAUDE_PANELS_SESSION || ''; // this terminal's 
 const INLINE_LIMIT = 30000; // longer conversations are saved to a file for Claude to read
 const CHEAP_TOKENS = 40000; // a conversation smaller than this is cheap to ask at any time
 const WARM_MINUTES = 60; // a conversation used this recently is likely still in Claude's cache
+const DRAFT_WAIT_MS = 110 * 60 * 1000; // how long one show_draft call waits for the user
 
 const SESSION_ARG = {
   type: 'string',
@@ -194,6 +196,36 @@ const TOOLS = [
           items: { type: 'number' },
           description: 'Numbers of terminals you already opened, to add to this job as well.',
         },
+      },
+    },
+  },
+  {
+    name: 'show_draft',
+    description:
+      'Show the user a draft of something you wrote that will go out in their name or be saved as theirs, and ' +
+      'wait for their answer. Use it for an email, a message, a post, a letter, a comment, a commit message or a ' +
+      'pull request description. The app shows the draft as a card that the user can read in full from any ' +
+      'terminal. They can change the text, approve it, or tell you what to change. The result says which they ' +
+      'did, and gives you their version if they changed it. Use this instead of AskUserQuestion whenever the ' +
+      'thing to approve is a piece of writing. The call can wait a long time for the user. If the result says ' +
+      'they have not answered yet, call it again with only draft_id.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'What the draft is, in a few words, for example "Email to Priya about the third quarter numbers".' },
+        text: { type: 'string', description: 'The whole draft, exactly as it would go out, as plain text. Leave out the details you give separately, such as the subject.' },
+        details: {
+          type: 'array',
+          description: 'Short facts shown above the text, such as To and Subject for an email, or Channel for a message. The user can change these too.',
+          items: {
+            type: 'object',
+            properties: { label: { type: 'string' }, value: { type: 'string' } },
+            required: ['label', 'value'],
+          },
+        },
+        action: { type: 'string', description: 'The words on the main button, which say what you will do when the user approves, for example "Send", "Post" or "Commit". Defaults to "Approve".' },
+        other_action: { type: 'string', description: 'A second button, when there is another sensible thing to do with the draft, for example "Save as a draft". Leave it out otherwise.' },
+        draft_id: { type: 'string', description: 'Only for waiting longer on a draft you have already shown. Give the id from the earlier result and nothing else.' },
       },
     },
   },
@@ -536,6 +568,38 @@ async function listScheduledTasks() {
     .join('\n');
 }
 
+// Shows a draft in the app and waits for the user. Like waitForReport, it asks the app about once a
+// minute, so no connection stays open for long. The app drops a draft that nobody is waiting for, so a
+// call that Claude Code cancels does not leave a card behind.
+const draftCalls = new Map(); // the id of a tools/call request -> { id: the draft's id, stopped }
+async function showDraft(args, requestId) {
+  let id = args.draft_id ? String(args.draft_id) : '';
+  const draft = id ? null : cleanDraft(args);
+  const call = { id, stopped: false };
+  draftCalls.set(requestId, call);
+  const until = Date.now() + DRAFT_WAIT_MS;
+  try {
+    for (;;) {
+      const left = until - Date.now();
+      const r = await askApp('/draft', { from: SELF, id, draft: id ? undefined : draft, waitMs: Math.max(0, Math.min(50000, left)) }, 75000);
+      id = call.id = r.id;
+      if (call.stopped) throw new Error('The call was cancelled.');
+      if (r.answer) return draftResult(r.answer);
+      if (Date.now() >= until) return stillWaiting(id);
+    }
+  } finally {
+    draftCalls.delete(requestId);
+  }
+}
+
+// Claude Code cancelled a call, for example because the user pressed Esc. A draft it was showing goes away.
+function cancelCall(requestId) {
+  const call = draftCalls.get(requestId);
+  if (!call) return;
+  call.stopped = true;
+  if (call.id) askApp('/draft-drop', { from: SELF, id: call.id }).catch(() => {});
+}
+
 // Asks the app about once a minute until every terminal has reported or the time runs out. Each ask
 // is short, so no connection has to stay open for long.
 async function waitForReport(args) {
@@ -565,12 +629,13 @@ async function waitForReport(args) {
   return lines.join('\n\n');
 }
 
-async function callTool(name, args) {
+async function callTool(name, args, requestId) {
   if (name === 'list_panels') return loadPanels().map(describePanel).join('\n') || 'No terminals are open.';
   if (name === 'list_harnesses') return listHarnesses();
   if (name === 'open_terminal') return openTerminal(args);
   if (name === 'wait_for_report') return waitForReport(args);
   if (name === 'schedule_task') return scheduleTask(args);
+  if (name === 'show_draft') return showDraft(args, requestId);
   if (name === 'list_scheduled_tasks') return listScheduledTasks();
   if (name === 'ask_advisor') return askAdvisor(args);
   if (name === 'report_back') {
@@ -629,7 +694,11 @@ function send(message) {
 
 async function handle(msg) {
   const { id, method, params } = msg;
-  if (id === undefined) return; // a notification, nothing to answer
+  if (id === undefined) {
+    // A notification has nothing to answer. The only one acted on is a cancelled call.
+    if (method === 'notifications/cancelled') cancelCall(params?.requestId);
+    return;
+  }
   try {
     if (method === 'initialize') {
       return send({
@@ -645,7 +714,7 @@ async function handle(msg) {
     if (method === 'tools/list') return send({ id, result: { tools: TOOLS } });
     if (method === 'tools/call') {
       try {
-        const text = await callTool(params.name, params.arguments || {});
+        const text = await callTool(params.name, params.arguments || {}, id);
         return send({ id, result: { content: [{ type: 'text', text }] } });
       } catch (err) {
         return send({ id, result: { content: [{ type: 'text', text: err.message }], isError: true } });
