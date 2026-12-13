@@ -1141,6 +1141,9 @@ dialog.review[open] { display: flex; flex-direction: column; }
 .job-part .prose { margin-bottom: -4px; }
 .job-foot { align-items: center; }
 .job-foot-note { flex: 1; min-width: 180px; margin-left: 6px; font-size: 12px; line-height: 1.4; color: var(--muted); }
+/* In the window that shows what a terminal changed in a document, a new document says so beside its name. */
+.doc-new { flex: none; font-size: 12px; color: var(--muted); }
+.result-row .btn + .btn { margin-left: -6px; }
 /* A result: what a terminal finished. Its card has no amber edge, because nothing is waiting on you. */
 .ask-card.result { border-color: var(--border); }
 .result-row { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 5px 6px 5px 14px; margin-bottom: 4px; background: var(--raised); border: 1px solid var(--border); border-radius: var(--r2); }

@@ -251,6 +251,17 @@ const root = path.resolve(__dirname, '../..');
   await draft;
   await tab.waitForTimeout(300);
 
+  // A whole section that did not change folds away with its heading.
+  const sections = ['# Paper', '', '## First', '', 'One two three four.', '', '## Second', '', 'Second one.', '', 'Second two.', '', 'Second three.', '', '## Third', '', 'Third one.', '', 'Third two.', '', '## Last', '', 'Seven eight nine ten.'].join('\n');
+  draft = showDraft('p4', 20000, { ...paper, text: sections.replace('four', 'five').replace('ten', 'eleven'), before: sections });
+  await tab.waitForTimeout(300);
+  await tab.locator('.dock .head-btn').click();
+  pg = await page();
+  say('a section that did not change folds away with its heading', JSON.stringify(pg.folds) === '["5 paragraphs and 1 heading, not changed"]', JSON.stringify(pg.folds));
+  await tab.locator('#review-dialog .review-choices .btn.primary').click();
+  await draft;
+  await tab.waitForTimeout(300);
+
   // A document that keeps little of the old one is shown clean, with the old one a click away.
   draft = showDraft('p3', 20000, { ...paper, text: '# Board paper\n\nEverything here was written again from nothing at all.\n\nNot one sentence survived the second attempt.', before: paperBefore });
   await tab.waitForTimeout(300);
@@ -301,6 +312,57 @@ const root = path.resolve(__dirname, '../..');
   await tab.keyboard.press('1');
   await tab.waitForTimeout(200);
   say('pressing 1 says it looks right, and it goes away', await tab.evaluate((n) => results.length === 0 && panels.find((p) => p.number === n).result.ok === true, who.own));
+
+  // From a result, a text document can be shown as a page with what that terminal changed marked on it.
+  const paperFile = `${who.cwd}/Board paper.md`;
+  await tab.evaluate(([file, before, after, from]) => {
+    fake.changes = { [file]: { before, after, created: false, edits: 3 } };
+    // The saved session has changes to three of these four files. Plain.txt was changed by a command.
+    fake.activity[panels.find((p) => p.number === from).sessionId] = { changed: [file, '/Users/sam/Notes.txt', '/Users/sam/chart.ts'] };
+    fake.app('s5', 'result', { from, result: { title: 'The board paper is tightened', made: [{ name: 'Board paper.md', note: '', path: 'Board paper.md', url: '' }, { name: 'Notes.txt', note: '', path: '/Users/sam/Notes.txt', url: '' }, { name: 'Plain.txt', note: '', path: '/Users/sam/Plain.txt', url: '' }, { name: 'chart.ts', note: '', path: '/Users/sam/chart.ts', url: '' }], checked: [], notDone: [] } });
+  }, [paperFile, paperBefore, paperAfter, who.own]);
+  await tab.waitForTimeout(2600);
+  await tab.locator('.dock .head-btn').click();
+  await tab.waitForTimeout(200);
+  say('a text document has a Changes button when its changes are on record, and a code file never does', (await tab.locator('#review-dialog .result-row').evaluateAll((rows) => rows.map((r) => [...r.querySelectorAll('.btn')].map((b) => b.textContent).join('+')))).join('|') === 'Changes+Open|Changes+Open|Open|Open');
+  await tab.locator('#review-dialog .result-row .btn', { hasText: 'Changes' }).first().click();
+  await tab.waitForTimeout(300);
+  const asked = await tab.evaluate(() => fake.asked);
+  say('Changes asks for what changed since your last message to that terminal', asked.file === paperFile && asked.sessionId === who.session && asked.lastTurn === true, JSON.stringify(asked));
+  const shownDoc = () => tab.evaluate(() => ({
+    open: document.getElementById('doc-dialog').open,
+    count: document.querySelector('#doc-dialog .doc-count')?.textContent || '',
+    now: [...document.querySelectorAll('#doc-dialog .doc-in .now ins')].map((n) => n.textContent),
+    path: document.querySelector('#doc-dialog .doc-path')?.textContent,
+    head: document.querySelector('#doc-dialog .review-head')?.textContent,
+    can: document.querySelectorAll('#doc-dialog .doc-can').length,
+  }));
+  let dv = await shownDoc();
+  say('the document opens as a page with its changes counted', dv.open && dv.count === 'Change 1 of 4' && JSON.stringify(dv.now) === '["rose by"]' && dv.path.endsWith('/Board paper.md'), JSON.stringify(dv));
+  await tab.locator('#doc-dialog .doc-tools .btn').nth(1).click();
+  dv = await shownDoc();
+  say('its arrows move between the changes', dv.count === 'Change 2 of 4', JSON.stringify(dv));
+  await tab.locator('#doc-dialog .doc-in p').first().click();
+  say('the page cannot be typed in, because the changes are already made', dv.can === 0 && await tab.locator('#doc-dialog textarea').count() === 0);
+  const wroteSoFar = await tab.evaluate(() => fake.writes.length);
+  await tab.locator('#doc-dialog .draft-say').fill('Put the second sentence back');
+  await tab.locator('#doc-dialog .draft-say').press('Enter');
+  await tab.waitForTimeout(400);
+  say('saying what to change tells that terminal which document it is about', JSON.stringify(await tab.evaluate((n) => fake.writes.slice(n), wroteSoFar)) === JSON.stringify([[who.pty, 'About Board paper.md: Put the second sentence back'], [who.pty, '\r']]) && !(await shownDoc()).open);
+  await tab.locator('#review-dialog .result-row .btn', { hasText: 'Changes' }).nth(1).click();
+  await tab.waitForTimeout(300);
+  say('a document with nothing on record says so and opens no page', !(await shownDoc()).open && (await tab.locator('.opened-notice .note-head').last().innerText()).startsWith('Nothing to show'));
+  await tab.evaluate(([file, after]) => (fake.changes[file] = { before: '', after, created: true, edits: 1 }), ['/Users/sam/Notes.txt', paperAfter]);
+  await tab.locator('#review-dialog .result-row .btn', { hasText: 'Changes' }).nth(1).click();
+  await tab.waitForTimeout(300);
+  dv = await shownDoc();
+  say('a document the terminal created shows as a plain page marked New', dv.open && dv.count === '' && dv.head.endsWith('New') && await tab.locator('#doc-dialog .doc-in ins').count() === 0, JSON.stringify(dv));
+  await tab.keyboard.press('Escape');
+  await tab.waitForTimeout(200);
+  say('Esc closes the page and leaves the result open behind it', !(await shownDoc()).open && await tab.locator('#review-dialog[open] .result-row').count() === 4);
+  await tab.keyboard.press('1');
+  await tab.waitForTimeout(200);
+  await tab.evaluate((s) => (fake.activity[s] = {}), who.session);
 
   // Carrying on in that terminal makes the result old, so it goes away by itself.
   await tab.evaluate((s) => (fake.activity[s] = { working: true }), who.session);
@@ -417,6 +479,10 @@ const root = path.resolve(__dirname, '../..');
   say('a terminal with no result shows the last thing it said', (await tab.locator('#job-dialog .job-part').nth(0).locator('.result-line').innerText()) === 'I looked at the layout and it needs no change.');
   await part3.locator('.result-row .btn').nth(1).click();
   say('Open on a changed file opens it', await tab.evaluate(() => fake.opened) === `${three.cwd}/src/status.js`, await tab.evaluate(() => fake.opened));
+  await part3.locator('.result-row .btn', { hasText: 'Changes' }).click();
+  await tab.waitForTimeout(300);
+  const askedJob = await tab.evaluate(() => fake.asked);
+  say('from the review of a job, Changes covers everything a terminal opened for the job did', askedJob.file === '/Users/sam/notes/plan.md' && askedJob.lastTurn === undefined && askedJob.since === undefined, JSON.stringify(askedJob));
   say('the bottom says what Wrap up closes', (await tab.locator('#job-dialog .job-foot-note').innerText()) === 'Closes 2 sessions. Their conversations are kept.' && (await tab.locator('#job-dialog .job-foot .btn.primary').innerText()) === 'Wrap up');
   await tab.locator('#job-dialog .job-foot .btn:not(.primary)').click();
   await tab.waitForTimeout(300);

@@ -2035,10 +2035,13 @@ function jobPart(job, p, stays) {
   head.append(markEl(p), harnessPill(p.harnessName || baseName(p.cwd || '')), el('span', 'review-about', p.about || p.title || ''), key);
   box.append(head);
 
+  // From the review of a job, a document shows what a terminal changed for the job: everything, for a
+  // terminal that was opened for it, and what it changed since the job began, for the owner.
+  const scope = p.number === job.owner ? { since: job.created } : {};
   // What Claude said: its result, or the report it handed in, or the last thing it said.
   if (p.result) {
     box.append(el('div', 'job-part-title', p.result.title));
-    resultParts(box, p.result, p);
+    resultParts(box, p.result, p, scope);
   } else if (p.report?.text) {
     box.append(richText(p.report.text));
   } else if (p.activity?.line) {
@@ -2051,7 +2054,7 @@ function jobPart(job, p, stays) {
     box.append(el('div', 'review-label', p.result?.made.length ? 'Also changed' : 'Changed'));
     for (const file of changed) {
       const folder = file.slice(0, file.lastIndexOf('/'));
-      box.append(madeRow(p, { name: baseName(file), note: folder === p.cwd ? '' : tildePath(folder), path: file }));
+      box.append(madeRow(p, { name: baseName(file), note: folder === p.cwd ? '' : tildePath(folder), path: file }, scope));
     }
   }
   const did = (p.activity?.tools || []).filter((t) => t.label !== 'Files');
@@ -3513,7 +3516,16 @@ function docFoldWords(list) {
   return `${all}, not changed`;
 }
 
-function documentView(d) {
+// opts.host is the window it is drawn in and opts.again draws that window again. With opts.readOnly
+// the page cannot be changed, which is how a document shows once its changes are already made.
+function documentView(d, opts = {}) {
+  const host = opts.host || reviewDialog;
+  const again =
+    opts.again ||
+    (() => {
+      review.sig = review.body = '';
+      drawReview();
+    });
   const wrap = el('div', 'doc');
   const top = el('div', 'draft-top doc-top');
   if (d.path) top.append(el('span', 'doc-path', tildePath(d.path)));
@@ -3526,12 +3538,11 @@ function documentView(d) {
 
   // Draws the window again where it was, and optionally brings the change you are on into view.
   const redraw = (toChange) => {
-    const where = reviewDialog.querySelector('.review-body')?.scrollTop || 0;
-    review.sig = review.body = '';
-    drawReview();
-    const body = reviewDialog.querySelector('.review-body');
+    const where = host.querySelector('.review-body')?.scrollTop || 0;
+    again();
+    const body = host.querySelector('.review-body');
     if (body) body.scrollTop = where;
-    if (toChange) reviewDialog.querySelector('.doc-page .now')?.scrollIntoView({ block: 'center' });
+    if (toChange) host.querySelector('.doc-page .now')?.scrollIntoView({ block: 'center' });
   };
   const link = (words, click) => {
     const b = el('button', 'link-btn', words);
@@ -3584,6 +3595,7 @@ function documentView(d) {
   };
   // Clicking a block of the draft itself gives a box with its own lines to change.
   const editable = (node, block) => {
+    if (opts.readOnly) return;
     node.classList.add('doc-can');
     node.addEventListener('click', (e) => {
       if (e.target.closest('button') || window.getSelection()?.toString()) return;
@@ -3623,14 +3635,16 @@ function documentView(d) {
     if (i < entries.length - 1) show[i + 1] = true;
   });
   if (entries[0]?.block?.kind === 'heading') show[0] = true;
-  for (let i = entries.length - 1; i >= 0; i--) {
-    if (!show[i]) continue;
+  // Only a changed block brings its heading with it. If every block that shows did, each heading would
+  // bring the one before it, and no section would ever fold.
+  entries.forEach((e, i) => {
+    if (e.type === 'same') return;
     for (let h = i - 1; h >= 0; h--) {
       if (entries[h].block?.kind !== 'heading') continue;
       show[h] = true;
       break;
     }
-  }
+  });
   let k = 0; // the number of the change, for the arrows
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i];
@@ -3685,11 +3699,87 @@ function documentView(d) {
   return wrap;
 }
 
+// ---------- What a terminal changed in a document ----------
+
+// From a result or the review of a job, a document's row has a Changes button. It opens the document as a
+// page, with what that terminal changed marked on it, in the same way a draft is shown. The changes are
+// already made, so nothing waits for an answer, and the page cannot be typed in. The text before and
+// after comes from the terminal's saved session, so Claude is not asked for anything.
+const TEXT_DOCUMENT = /\.(md|markdown|txt|text)$/i;
+const docDialog = document.getElementById('doc-dialog');
+let docShown = null; // { panel, made, view } while the window is open
+
+async function openDocChanges(panel, m, scope) {
+  const file = fullPath(panel, m.path);
+  const found = panel.sessionId ? await api.sessionChanges({ sessionId: panel.sessionId, file, ...scope }) : null;
+  if (!found || found.tooLong) {
+    const why = found?.tooLong
+      ? 'is too long to show here.'
+      : 'has no changes on record for this terminal. It may have been changed by a command and not by Claude\'s own editing.';
+    return showNotice('Nothing to show', `${m.name} ${why}`, 7000);
+  }
+  // The same shape as a draft, so the page is drawn by the same code.
+  const view = { path: file, before: found.created ? null : { text: found.before }, now: { text: found.after }, showMarks: true, doc: { at: 0, open: new Set(), shown: new Set(), old: false } };
+  docShown = { panel, made: m, view, created: found.created };
+  if (!docDialog.open) docDialog.showModal();
+  drawDocChanges();
+  docDialog.focus();
+}
+
+function drawDocChanges() {
+  if (!docShown || !docDialog.open) return;
+  const { panel, made, view, created } = docShown;
+  const head = el('div', 'ask-head review-head');
+  head.append(markEl(panel), harnessPill(panel.harnessName || baseName(panel.cwd || '')), el('span', 'review-about', made.name));
+  if (created) head.append(el('span', 'doc-new', 'New'));
+  const body = el('div', 'review-body');
+  body.append(documentView(view, { host: docDialog, again: drawDocChanges, readOnly: true }));
+  const foot = el('div', 'review-choices');
+  const open = el('button', 'btn', 'Open');
+  open.type = 'button';
+  open.title = tildePath(view.path);
+  open.addEventListener('click', () => openMade(panel, made));
+  foot.append(open);
+  // While the terminal is still open, you can tell it what to change, as you can from a result.
+  if (panels.includes(panel) && panel.running) {
+    const say = el('input', 'draft-say');
+    say.type = 'text';
+    say.placeholder = 'Say what to change';
+    say.title = `Press Return to send this to Claude in terminal ${panel.number}`;
+    say.setAttribute('aria-label', 'Say what to change');
+    say.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.isComposing || !say.value.trim()) return;
+      // Without this the same press of Return also reaches the terminal that gets the focus next.
+      e.preventDefault();
+      sendToTerminal(panel, `About ${made.name}: ${say.value.trim()}`);
+      docDialog.close();
+    });
+    foot.append(say);
+  }
+  docDialog.replaceChildren(head, body, foot);
+}
+
+docDialog.addEventListener('close', () => (docShown = null));
+docDialog.addEventListener('click', (e) => {
+  if (e.target === docDialog) docDialog.close();
+});
+
 // One thing a terminal made or changed: its name, a few words about it, and a button that opens it.
-function madeRow(panel, m) {
+// scope says how far back to look when the row's document is opened to show what changed.
+function madeRow(panel, m, scope = {}) {
   const row = el('div', 'result-row');
   row.append(el('span', 'result-name', m.name));
   if (m.note) row.append(el('span', 'result-note', m.note));
+  // A document made of plain text can be shown as a page, with what this terminal changed marked on it.
+  // The button is there only when the terminal's saved session has those changes. A file that Claude
+  // changed with a shell command leaves no record of how it was before, so there is nothing to show.
+  if (m.path && TEXT_DOCUMENT.test(m.path) && (panel.activity?.changed || []).includes(fullPath(panel, m.path))) {
+    const changes = el('button', 'btn', 'Changes');
+    changes.type = 'button';
+    changes.title = 'Show what this terminal changed in it';
+    changes.addEventListener('click', () => openDocChanges(panel, m, scope));
+    row.append(changes);
+  }
   if (m.path || m.url) {
     const open = el('button', 'btn', 'Open');
     open.type = 'button';
@@ -3701,10 +3791,10 @@ function madeRow(panel, m) {
 }
 
 // What a result lists under its title: what was made, what was checked and what was not done.
-function resultParts(box, r, panel) {
+function resultParts(box, r, panel, scope) {
   if (r.made.length) {
     box.append(el('div', 'review-label', 'Made'));
-    for (const m of r.made) box.append(madeRow(panel, m));
+    for (const m of r.made) box.append(madeRow(panel, m, scope));
   }
   const list = (label, lines) => {
     if (!lines.length) return;
@@ -3733,7 +3823,8 @@ function reviewBody(item) {
   }
   if (item.kind === 'result') {
     box.append(el('h3', 'review-title', item.result.title));
-    resultParts(box, item.result, item.panel);
+    // From a result, a document shows what changed since your last message to that terminal.
+    resultParts(box, item.result, item.panel, { lastTurn: true });
     return box;
   }
   if (item.kind === 'draft') {

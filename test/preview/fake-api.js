@@ -45,6 +45,11 @@
     makeTitle: async () => null,
     getCVs: async () => ({}),
     suggestExpert: async () => null,
+    // What a session did to a file: fake.changes maps a file's path to { before, after, created, edits }.
+    sessionChanges: async (query) => {
+      fake.asked = query;
+      return (fake.changes || {})[query.file] || null;
+    },
     copyReply: async () => ({ error: 'This is a preview.' }),
     checkUpdate: async () => null,
     runUpdate: async () => ({}),
