@@ -364,6 +364,29 @@ const root = path.resolve(__dirname, '../..');
   await tab.waitForTimeout(200);
   await tab.evaluate((s) => (fake.activity[s] = {}), who.session);
 
+  // A terminal that showed no result still lists the documents it changed, under Files in its row.
+  await tab.evaluate(([session, file]) => {
+    fake.activity[session] = { line: 'I tightened the paper.', changed: ['/Users/sam/code/app.ts', '/Users/sam/Notes.txt', file], tools: [{ label: 'Files', detail: 'Read 2 · changed 3', commands: ['edit Board paper.md'], open: false }, { label: 'Tests', detail: 'Ran tests once', commands: [], open: false }] };
+  }, [who.session, paperFile]);
+  await tab.waitForTimeout(2600);
+  // Clicking a row also goes to its terminal, so the terminal in use is put back afterwards.
+  const inUse = await tab.evaluate(() => focused.number);
+  await tab.locator(`.tree-row[data-number="${who.own}"]`).first().click();
+  await tab.waitForTimeout(300);
+  say('an open row lists the text documents its terminal changed, newest first, under Files', (await tab.locator('.map-more .map-doc .k').allInnerTexts()).join('|') === 'Board paper.md|Notes.txt' && (await tab.locator('.map-more > *').evaluateAll((n) => n.map((x) => x.className.split(' ')[0]))).join(' ') === 'map-line map-trow map-doc map-doc map-trow');
+  await tab.locator('.map-more .map-doc').first().click();
+  await tab.waitForTimeout(300);
+  const askedRow = await tab.evaluate(() => fake.asked);
+  say('clicking one opens it as a page with its changes', askedRow.file === paperFile && askedRow.lastTurn === true && (await shownDoc()).count === 'Change 1 of 4', JSON.stringify(askedRow));
+  await tab.keyboard.press('Escape');
+  await tab.evaluate(([s, n]) => {
+    fake.activity[s] = {};
+    expandedKey = null;
+    showPanel(panels.find((p) => p.number === n));
+    drawSidebar();
+  }, [who.session, inUse]);
+  await tab.waitForTimeout(300);
+
   // Carrying on in that terminal makes the result old, so it goes away by itself.
   await tab.evaluate((s) => (fake.activity[s] = { working: true }), who.session);
   await showResult('s3', who.own);

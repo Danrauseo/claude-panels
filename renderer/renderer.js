@@ -1370,6 +1370,7 @@ const treeRows = new Map(); // key -> { el, elbow, node, y, drawn }
 let sidebarHideTimer = null;
 let expandedKey = null; // the row that is open
 let openToolKey = null; // the tool inside it whose commands are showing
+const MAP_DOCS = 5; // the most changed documents an open row lists
 
 const numLabel = (n) => (n <= 9 ? `⌘${n}` : String(n));
 
@@ -1395,6 +1396,23 @@ function expandedContent(p, key, fallback) {
       for (const c of t.commands) cmds.append(el('span', 'c', c));
       more.append(cmds);
       sig += t.commands.join('~');
+    }
+    // Under Files come the text documents this terminal changed, newest first. Clicking one shows it as
+    // a page with the changes marked. This is the way in when the terminal showed no result.
+    if (t.label === 'Files') {
+      const docs = (p.activity?.changed || []).filter((f) => TEXT_DOCUMENT.test(f)).reverse();
+      for (const file of docs.slice(0, MAP_DOCS)) {
+        const row = el('span', 'map-doc');
+        row.dataset.doc = file;
+        row.dataset.docPanel = String(p.number);
+        row.setAttribute('role', 'button');
+        row.tabIndex = 0;
+        row.title = `Show what this terminal changed in ${tildePath(file)}`;
+        row.append(el('span', 'k', baseName(file)), el('span', 'v', 'Changes'));
+        more.append(row);
+      }
+      if (docs.length > MAP_DOCS) more.append(el('span', 'map-doc-more', `and ${docs.length - MAP_DOCS} more`));
+      sig += docs.join('~') + '|';
     }
   }
   return { more, sig };
@@ -4407,6 +4425,14 @@ sideList.addEventListener('click', (e) => {
   if (tool) {
     openToolKey = openToolKey === tool.dataset.tool ? null : tool.dataset.tool;
     return drawSidebar();
+  }
+  // A changed document inside an open row opens as a page, with what the terminal changed since your last
+  // message to it. If it changed nothing since then, the page covers the whole session.
+  const doc = e.target.closest('[data-doc]');
+  if (doc) {
+    const panel = panels.find((p) => p.number === Number(doc.dataset.docPanel));
+    if (panel) openDocChanges(panel, { name: baseName(doc.dataset.doc), path: doc.dataset.doc }, { lastTurn: true });
+    return;
   }
   if (e.target.closest('.map-more')) return;
   // Clicking a row opens it, and clicking it again closes it.
