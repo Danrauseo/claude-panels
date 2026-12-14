@@ -534,6 +534,65 @@ const root = path.resolve(__dirname, '../..');
   await tab.waitForTimeout(1800);
   say('Wrap up closes the job\'s sessions and ends the job', await tab.evaluate(() => window.wrapDone?.closed === 2 && !panels.some((p) => p.number === 3 || p.number === 2) && ![...jobs.values()].some((j) => j.title === 'Job A')), await tab.evaluate(() => JSON.stringify(window.wrapDone)));
 
+  // A terminal that stops and needs you says so with a tool, and it shows in what needs you.
+  const waiter = await tab.evaluate(async () => {
+    const p = addPanel();
+    await launch(p, '/Users/sam/work/research', { harnessName: 'research', title: 'research' });
+    setFocus(panels.find((x) => x.number === 1));
+    const before = attentionItems().length;
+    const shown = waitRequest({ from: p.number, wait: { need: 'I need the login for the staging site to carry on.', replies: ['Use the test account', 'Skip staging'] } });
+    const item = attentionItems().find((i) => i.kind === 'wait');
+    return { number: p.number, session: p.sessionId, pty: p.ptyId, shown, added: attentionItems().length - before, id: item?.id, line: item && itemLine(item), words: item && itemWords(item) };
+  });
+  await tab.waitForTimeout(1200);
+  say('a terminal that stops to wait for you is counted in what needs you', waiter.shown.shown === true && waiter.added === 1 && waiter.line === 'I need the login for the staging site to carry on.' && waiter.words === 'is waiting for you' && await tab.evaluate((n) => stateOf(panels.find((p) => p.number === n)) === 'asking', waiter.number), JSON.stringify(waiter));
+  await tab.evaluate((id) => openReview(id), waiter.id);
+  await tab.waitForTimeout(300);
+  say('the larger window says who is waiting and what for', (await tab.locator('#review-dialog .review-title').innerText()).endsWith('research is waiting for your reply') && (await tab.locator('#review-dialog .review-body .prose').innerText()) === 'I need the login for the staging site to carry on.');
+  say('each reply Claude suggested is a button, with a box to type another and a way to dismiss it', (await tab.locator('#review-dialog .review-choices .btn').allInnerTexts()).map((t) => t.replace(/^\d\s*/, '')).join('|') === 'Use the test account|Skip staging|Dismiss' && await tab.locator('#review-dialog .review-choices input.draft-say').count() === 1);
+  const wroteBefore = await tab.evaluate(() => fake.writes.length);
+  await tab.locator('#review-dialog .review-choices .btn').first().click();
+  await tab.waitForTimeout(500);
+  const replied = await tab.evaluate((n) => fake.writes.slice(n), wroteBefore);
+  say('clicking a reply sends it to that terminal and takes the item away', JSON.stringify(replied) === JSON.stringify([[waiter.pty, 'Use the test account'], [waiter.pty, '\r']]) && await tab.evaluate(() => !attentionItems().some((i) => i.kind === 'wait')), JSON.stringify(replied));
+  await tab.evaluate(() => reviewDialog.open && reviewDialog.close());
+
+  // A turn that ends on a question, where Claude did not use the tool, is added by the app itself.
+  await tab.evaluate((s) => (fake.activity[s] = { working: false, question: 'Shall I send it to Priya now?', questionAt: 5 }), waiter.session);
+  await tab.waitForTimeout(3800);
+  const found = await tab.evaluate(() => { const i = attentionItems().find((x) => x.kind === 'wait'); return i ? { need: i.wait.need, by: i.wait.by, number: i.panel.number } : null; });
+  say('a turn that ends on a question is added to what needs you by the app', found?.need === 'Shall I send it to Priya now?' && found.by === 'app' && found.number === waiter.number, JSON.stringify(found));
+  await tab.evaluate((s) => (fake.activity[s] = { ...fake.activity[s], working: true }), waiter.session);
+  await tab.waitForTimeout(3800);
+  say('carrying on in that terminal takes it away', await tab.evaluate(() => !attentionItems().some((i) => i.kind === 'wait')));
+  await tab.evaluate((s) => (fake.activity[s] = { working: false, question: 'Shall I send it to Priya now?', questionAt: 5 }), waiter.session);
+  await tab.waitForTimeout(3800);
+  say('the same question is not added twice', await tab.evaluate(() => !attentionItems().some((i) => i.kind === 'wait')));
+  await tab.evaluate((s) => (fake.activity[s] = { working: false, question: 'Do you want the long version?', questionAt: 6 }), waiter.session);
+  await tab.waitForTimeout(3800);
+  const laterWait = await tab.evaluate(() => attentionItems().find((x) => x.kind === 'wait')?.id);
+  await tab.evaluate((id) => openReview(id), laterWait);
+  await tab.waitForTimeout(300);
+  say('the app says when it added the item itself', (await tab.locator('#review-dialog .review-body .draft-hint').innerText()) === 'Claude ended its turn on this question.');
+  await tab.locator('#review-dialog .review-choices .btn', { hasText: 'Dismiss' }).click();
+  await tab.waitForTimeout(3800);
+  say('dismissing it takes it away and it does not come back', await tab.evaluate(() => !attentionItems().some((i) => i.kind === 'wait')));
+  await tab.evaluate(([n, s]) => { reviewDialog.open && reviewDialog.close(); closePanel(panels.find((p) => p.number === n), { confirmed: true }); delete fake.activity[s]; }, [waiter.number, waiter.session]);
+  await tab.waitForTimeout(300);
+
+  // A terminal that another terminal opened reports to that terminal, so its closing question is not for you.
+  const worker = await tab.evaluate(async () => {
+    await fake.open('w', { from: 1, folder: '/Users/sam/code/cli', harnessName: 'cli', task: 'z', background: true, job: 'Job W' });
+    const job = [...jobs.values()].find((j) => j.title === 'Job W');
+    const member = panels.find((p) => job.members.has(p.number));
+    fake.activity[member.sessionId] = { working: false, question: 'Want me to check the other folder too?', questionAt: 9 };
+    return { number: member.number, session: member.sessionId };
+  });
+  await tab.waitForTimeout(3800);
+  say('a closing question from a terminal that another terminal opened is left to that terminal', await tab.evaluate(() => !attentionItems().some((i) => i.kind === 'wait')) && await tab.evaluate(() => jobProgress([...jobs.values()].find((j) => j.title === 'Job W')).ready));
+  await tab.evaluate(async (s) => { delete fake.activity[s]; await wrapUpJob([...jobs.values()].find((j) => j.title === 'Job W'), { byClaude: true }); }, worker.session);
+  await tab.waitForTimeout(600);
+
   // Claude can wrap a job up itself. A terminal hands in its report a moment before its own turn ends, so
   // the app waits a short while for a terminal that is just finishing before it says no.
   const jobC = await tab.evaluate(async () => {
