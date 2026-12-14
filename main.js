@@ -11,6 +11,7 @@ const worklog = require('./lib/worklog');
 const readline = require('readline');
 const { scanChanges } = require('./lib/changes');
 const { createTaskStore } = require('./lib/tasks');
+const { runCommand } = require('./lib/watch');
 
 // A separate settings folder can be set for testing, so a test copy never touches the installed app's settings.
 if (process.env.CLAUDE_PANELS_PROFILE) app.setPath('userData', process.env.CLAUDE_PANELS_PROFILE);
@@ -162,7 +163,10 @@ function panelsPrompt(number, name) {
     'where it should run, and tell the user which terminal you opened and why.\n\n' +
     'When the user wants something done later or on a repeating schedule, use the panels schedule_task tool. ' +
     'When it is due, the app reminds the user, and if they accept, it opens a new terminal in that harness with ' +
-    'the prompt. It never runs without their yes.\n\n' +
+    'the prompt. It never runs without their yes. ' +
+    'When the user wants to know when something happens or changes, and a shell command can tell, use the panels ' +
+    'schedule_check tool instead of checking again and again yourself. The app runs the command on a timer ' +
+    'without calling a model, and a terminal starts only when the command prints something new.\n\n' +
     'The user often works in another terminal while you work, and the app shows your AskUserQuestion questions ' +
     'there as a card they can answer with one click. Plain questions in your replies do not appear there. So ' +
     'whenever you need the user to approve something, confirm a step or choose between options before you carry ' +
@@ -497,35 +501,82 @@ ipcMain.on('panels:app-result', (_e, id, result) => windowWaiting.get(id)?.(resu
 let taskStore = null;
 const taskFile = () => path.join(app.getPath('userData'), 'scheduled-tasks.json');
 
-async function scheduleForClaude({ from, title, prompt, harness, folder, schedule }) {
+async function scheduleForClaude({ from, title, prompt, harness, folder, schedule, check }) {
   const requester = openPanelsList().find((p) => p.number === Number(from));
   if (!requester) throw new Error('Only a terminal that is open in Claude Panels can schedule a task.');
   const place = findPlace(harness, folder);
-  const draft = taskStore.draft({ title, prompt, schedule }, place, {
+  const draft = taskStore.draft({ title, prompt, schedule, check }, place, {
     number: requester.number,
     name: requester.name,
     title: requester.title || null,
     sessionId: requester.sessionId || null,
   });
   const answer = await askWindow('schedule-confirm', draft, 280000);
-  if (!answer.saved) throw new Error('The user chose not to save this scheduled task. Ask them what to change.');
+  if (!answer.saved) throw new Error(`The user chose not to save this ${check ? 'check' : 'scheduled task'}. Ask them what to change.`);
+  // The user decides on the card whether a check may start a terminal by itself.
+  if (draft.check && typeof answer.start === 'boolean') draft.check.start = answer.start;
   const task = taskStore.add(draft);
   send('tasks:changed');
+  if (task.check) setTimeout(runChecks, 500); // its first run
   return task;
 }
 
 function checkTasks() {
   if (!taskStore) return;
-  const fresh = taskStore.check();
+  tellDue(taskStore.check());
+  runChecks();
+}
+
+// Runs the command of each check that is due. Nothing here calls a model. The user is told only when a
+// command prints something new, or when it has failed several times in a row.
+const checksRunning = new Set();
+function runChecks() {
+  if (!taskStore) return;
+  for (const t of taskStore.dueChecks()) {
+    if (checksRunning.has(t.id)) continue;
+    checksRunning.add(t.id);
+    const run = fs.existsSync(t.folder)
+      ? runCommand({ shell: userShell, shellArgs: ['-l', '-i', '-c'], command: t.check.command, cwd: t.folder, env: cleanEnv() })
+      : Promise.resolve({ error: `The folder no longer exists: ${t.folder}` });
+    run.then((result) => {
+      checksRunning.delete(t.id);
+      const found = taskStore.checked(t.id, result);
+      send('tasks:changed');
+      if (found) tellDue([found]);
+    });
+  }
+}
+
+// Whether a check may open a terminal by itself now. It keeps to the limits that Claude keeps to.
+function checkMayStart() {
+  while (openTimes.length && Date.now() - openTimes[0] > OPEN_WINDOW_MS) openTimes.shift();
+  if (openPanelsList().length >= maxTerminals() || openTimes.length >= maxOpens()) return false;
+  openTimes.push(Date.now());
+  return true;
+}
+
+function tellDue(fresh) {
   if (!fresh.length) return;
   send('tasks:due', taskStore.pending());
   send('tasks:changed');
+  // A check the user allowed to start by itself opens its terminal now. If it may not, its card waits.
+  for (const t of fresh) {
+    if (t.check?.start && t.pending?.found && win && !win.isDestroyed() && checkMayStart()) send('tasks:start', t.id);
+  }
   // The Mac notification is only for when the user is not looking at the window.
   if (win && !win.isDestroyed() && win.isFocused()) return;
   if (!Notification.isSupported()) return;
+  const one = fresh[0];
   const n = new Notification({
-    title: fresh.length === 1 ? fresh[0].title : `${fresh.length} scheduled tasks`,
-    body: fresh.length === 1 ? 'Task ready to run. Go to Panels to accept it.' : 'Tasks ready to run. Go to Panels to accept them.',
+    title: fresh.length === 1 ? one.title : `${fresh.length} scheduled tasks`,
+    body:
+      fresh.length > 1
+        ? 'Tasks ready to run. Go to Panels to accept them.'
+        : one.pending?.failing
+          ? 'This check keeps failing. Go to Panels to see why.'
+          : one.check
+            ? 'This check found something. Go to Panels to see it.'
+            : 'Task ready to run. Go to Panels to accept it.',
   });
   n.on('click', () => {
     if (!win) createWindow();

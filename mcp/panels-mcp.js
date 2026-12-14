@@ -333,10 +333,51 @@ const TOOLS = [
     },
   },
   {
+    name: 'schedule_check',
+    description:
+      'Have Claude Panels run a shell command on a timer and tell the user when it finds something. No model is ' +
+      'called while there is nothing to tell, so use this when the user wants to know when something happens or ' +
+      'changes, such as the checks on a pull request finishing, a file appearing or a page going down, instead of ' +
+      'checking again and again yourself. The app runs the command in the folder every every_minutes. The check ' +
+      'finds something when the command prints a line that it did not print the time before. So write the command ' +
+      'to print one short line for each thing worth telling and nothing when there is nothing to tell, and filter ' +
+      'its output in the command itself, with grep or jq for example. Only the new lines are passed on, 30 at ' +
+      'most. The command must only read. It runs unattended, so it must never change, send or delete anything, ' +
+      'and it must finish within 30 seconds. Run it yourself first to see that it works and what it prints now, ' +
+      'because the first run counts every line as new. When the check finds something, the app shows the user a ' +
+      'card with the new lines, and if they accept, it opens a new terminal in the harness or folder with your ' +
+      'prompt and those lines. Set start_by_itself only if the user asked for the terminal to open without ' +
+      'waiting for them. Before you call this, ask the user with the AskUserQuestion tool for anything they have ' +
+      'not told you: what to look for, where a terminal should open (call list_harnesses to offer choices), how ' +
+      'often to check and what the new session should do. The app shows the user the command, and saves the ' +
+      'check only if they press Save. Call list_scheduled_tasks first so you do not make the same check twice. ' +
+      'The user edits or deletes checks in the Scheduled tasks window of Claude Panels, and you cannot. The ' +
+      'prompt and the new lines are all the new session will get, so write the prompt as a complete task.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'A short name for the check, shown on its card, such as "Checks on pull request 12".' },
+        command: {
+          type: 'string',
+          description:
+            'The shell command. It prints a line for each thing worth telling and nothing otherwise, for example: ' +
+            'gh pr checks 12 --json name,state -q \'.[] | select(.state=="FAILURE") | .name\'',
+        },
+        every_minutes: { type: 'number', description: 'How often to run the command, in whole minutes from 1 to 1440. Choose the longest gap that still serves the user.' },
+        prompt: { type: 'string', description: 'What the new session should do when the check finds something. The new lines are added below it.' },
+        harness: { type: 'string', description: 'The name of a saved harness from list_harnesses. The command runs in its folder.' },
+        folder: { type: 'string', description: 'A folder path, if the check does not belong to a saved harness.' },
+        start_by_itself: { type: 'boolean', description: 'true opens the terminal as soon as the check finds something. The default shows a card and waits for the user.' },
+        stop_after_first: { type: 'boolean', description: 'true ends the check the first time it finds something, for a single event such as a build finishing.' },
+      },
+      required: ['title', 'command', 'every_minutes', 'prompt'],
+    },
+  },
+  {
     name: 'list_scheduled_tasks',
     description:
-      'List the scheduled tasks saved in Claude Panels: what each does, its harness, its schedule, when it next ' +
-      'runs and which session created it. Read only.',
+      'List the scheduled tasks and checks saved in Claude Panels: what each does, its harness, its schedule or ' +
+      'command, when it next runs and which session created it. Read only.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -617,9 +658,19 @@ async function scheduleTask(args) {
   return `The user saved the scheduled task "${t.title}". ${t.scheduleText}, in ${t.harness || t.folder}. It next runs ${t.nextRunText}. When it is due, the app reminds them, and it runs only if they accept. They can edit or cancel it in the Scheduled tasks window of Claude Panels.`;
 }
 
+async function scheduleCheck(args) {
+  const check = { command: args.command, every: args.every_minutes, start: args.start_by_itself === true, once: args.stop_after_first === true };
+  // The app waits for the user to press Save or Don't save, so this can take a few minutes.
+  const t = await askApp('/schedule', { from: SELF, title: args.title, prompt: args.prompt, harness: args.harness, folder: args.folder, check }, 290000);
+  const then = t.check.start
+    ? 'When the command prints something new, the app opens a terminal with your prompt and the new lines.'
+    : 'When the command prints something new, the app shows them a card, and a terminal opens only if they accept.';
+  return `The user saved the check "${t.title}". ${t.scheduleText}, in ${t.harness || t.folder}. ${then} The first run is happening now. They can edit or delete it in the Scheduled tasks window of Claude Panels.`;
+}
+
 async function listScheduledTasks() {
   const { tasks } = await askApp('/schedules');
-  if (!tasks.length) return 'There are no scheduled tasks.';
+  if (!tasks.length) return 'There are no scheduled tasks or checks.';
   return tasks
     .map((t) => {
       const state =
@@ -631,6 +682,11 @@ async function listScheduledTasks() {
               ? `Snoozed until ${t.snoozedText}.`
               : `Next run ${t.nextRunText}.`;
       const by = t.createdBy ? ` Created by ${t.createdBy.name} on ${t.createdText}.` : '';
+      if (t.check) {
+        const last = t.status === 'finished' || t.pending || !t.lastCheck ? '' : t.lastCheck.error ? ` The last run failed: ${t.lastCheck.error}` : ` Last run ${t.lastCheckText}, nothing new.`;
+        const waiting = t.pending?.failing ? 'It keeps failing, and the user has been told.' : t.pending ? 'It found something and is waiting for the user.' : '';
+        return `- Check "${t.title}": ${t.scheduleText}, in ${t.harness || t.folder}. ${t.status === 'finished' ? state : waiting}${last}${by}\n  Command: ${t.check.command.slice(0, 300)}`;
+      }
       return `- "${t.title}": ${t.scheduleText}, in ${t.harness || t.folder}. ${state}${by}\n  Prompt: ${t.prompt.slice(0, 300)}${t.prompt.length > 300 ? '…' : ''}`;
     })
     .join('\n');
@@ -707,6 +763,7 @@ async function callTool(name, args, requestId) {
   if (name === 'open_terminal') return openTerminal(args);
   if (name === 'wait_for_report') return waitForReport(args);
   if (name === 'schedule_task') return scheduleTask(args);
+  if (name === 'schedule_check') return scheduleCheck(args);
   if (name === 'show_draft') return showDraft(args, requestId);
   if (name === 'needs_user') {
     const wait = cleanWait(args);

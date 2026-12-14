@@ -60,12 +60,20 @@
     openResult: (id, result) => (fake.results[id] = result),
     onAppRequest: on('app'),
     appResult: (id, result) => (fake.results[id] = result),
+    // fake.tasks are the saved tasks and checks. One with `pending` is waiting for an answer. An answer is
+    // kept in fake.answered, and an edit in fake.edited.
     listTasks: async () => fake.tasks,
-    pendingTasks: async () => [],
-    resolveTask: async () => ({}),
-    updateTask: async () => ({}),
+    pendingTasks: async () => fake.tasks.filter((t) => t.pending),
+    resolveTask: async (id, action) => {
+      const t = fake.tasks.find((x) => x.id === id);
+      (fake.answered ||= []).push([id, action]);
+      if (t) t.pending = null;
+      return { ...t, nextRunText: 'today at 10:10am' };
+    },
+    updateTask: async (id, details) => (fake.edited = [id, details]),
     removeTask: async () => ({}),
-    onTasksDue: () => {},
-    onTasksChanged: () => {},
+    onTasksDue: on('tasksDue'),
+    onTasksChanged: on('tasksChanged'),
+    onTaskStart: on('taskStart'),
   };
 })();

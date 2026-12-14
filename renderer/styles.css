@@ -1435,6 +1435,11 @@ dialog.review[open] { display: flex; flex-direction: column; }
   border-radius: var(--r2);
   padding: 6px 8px;
 }
+/* A check's command and the lines it printed are set as code, and long lines wrap. */
+.reminder-prompt.code, .task-prompt.code, .field textarea.code { font: 12px/1.5 var(--mono); overflow-wrap: anywhere; }
+.reminder-prompt.code:not(.full) { -webkit-line-clamp: 5; background: var(--sunken); border: 1px solid var(--border); border-radius: var(--r2); padding: 6px 8px; }
+.reminder-meta.gap { margin-top: 8px; }
+.reminder-choice { display: flex; gap: 6px; align-items: center; margin-top: 8px; color: var(--text); }
 .reminder-buttons { display: flex; gap: 6px; margin-top: 10px; align-items: center; }
 .reminder-buttons .btn { height: 26px; padding: 0 10px; font-size: 12px; }
 .reminder-error { margin-top: 6px; }

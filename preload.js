@@ -42,4 +42,5 @@ contextBridge.exposeInMainWorld('panelsApi', {
   removeTask: (id) => ipcRenderer.invoke('tasks:remove', id),
   onTasksDue: (fn) => ipcRenderer.on('tasks:due', (_e, list) => fn(list)),
   onTasksChanged: (fn) => ipcRenderer.on('tasks:changed', () => fn()),
+  onTaskStart: (fn) => ipcRenderer.on('tasks:start', (_e, id) => fn(id)),
 });
