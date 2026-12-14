@@ -1661,7 +1661,9 @@ function jobProgress(job, withOwner = Boolean(job.scheduled)) {
   const asking = counted.filter(isAsking).length + job.requests.length;
   // Wrap up is ready when the terminals it would close have finished. Shared ones stay open, so they do not count.
   const toClose = counted.filter((p) => !shared.has(p));
-  const busy = toClose.filter(isWorking).length + toClose.filter(isAsking).length + job.requests.length;
+  const stillWorking = toClose.filter(isWorking);
+  const stillAsking = toClose.filter(isAsking);
+  const busy = stillWorking.length + stillAsking.length + job.requests.length;
   const text = job.wrapping
     ? 'Wrapping up'
     : asking
@@ -1669,7 +1671,7 @@ function jobProgress(job, withOwner = Boolean(job.scheduled)) {
       : working
         ? `${working} working`
         : 'All finished';
-  return { members, shared: shared.size, working, asking, busy, text, ready: !job.wrapping && counted.length > 0 && busy === 0 };
+  return { members, shared: shared.size, working, asking, busy, stillWorking, stillAsking, text, ready: !job.wrapping && counted.length > 0 && busy === 0 };
 }
 
 function endJob(id) {
@@ -1940,14 +1942,40 @@ function jobToWrapUp(from, name) {
 // Wrapping up closes the job's sessions one at a time from the bottom of the tree upwards, so each branch
 // moves back into its card. A session that another job also uses stays open and only leaves this job.
 // The owner's panel stays open. Conversations are kept, so ⌘K can resume them.
-async function wrapUpJob(job, { byClaude = false } = {}) {
+const WRAP_SETTLE_MS = 20000; // how long wrap_up_job waits for terminals that are just finishing
+
+// Why Claude's wrap up was refused, naming the terminals, so Claude can tell the user what holds it up.
+function notReadyText(job, progress) {
+  const names = (list) => list.map((p) => `terminal ${p.number}${p.name ? ` (${p.name})` : ''}`).join(' and ');
+  const parts = [];
+  if (progress.stillWorking.length) parts.push(`${names(progress.stillWorking)} ${progress.stillWorking.length === 1 ? 'is' : 'are'} still working`);
+  if (progress.stillAsking.length) parts.push(`${names(progress.stillAsking)} ${progress.stillAsking.length === 1 ? 'is' : 'are'} waiting for the user to answer or approve something`);
+  if (job.requests.length) parts.push('a request to use the job is waiting for the user');
+  if (!parts.length) parts.push('it has no terminals to close');
+  return (
+    `Not wrapped up yet, because in "${job.title}" ${parts.join(', and ')}. ` +
+    (progress.stillAsking.length || job.requests.length
+      ? 'Tell the user what is waiting for them, then call wrap_up_job again once it is answered.'
+      : 'Call wrap_up_job again when it has finished.')
+  );
+}
+
+async function wrapUpJob(job, { byClaude = false, settleMs = WRAP_SETTLE_MS } = {}) {
   if (job.wrapping) throw new Error('The job is already being wrapped up.');
   const closeOwner = Boolean(job.scheduled) && !byClaude;
-  const progress = jobProgress(job, closeOwner);
+  let progress = jobProgress(job, closeOwner);
   if (byClaude) {
-    if (!progress.ready) {
-      throw new Error(`Not wrapped up, because "${job.title}" has sessions that are still working or waiting for the user. Wait until they have finished.`);
+    // A terminal hands in its report a moment before its own turn ends, so Claude often asks while that
+    // terminal still counts as working. Give it a short while to finish before saying no. A terminal that
+    // is waiting for the user will not finish by itself, so that is said straight away.
+    const until = Date.now() + settleMs;
+    while (!progress.ready && progress.stillWorking.length && !progress.stillAsking.length && !job.requests.length && Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 400));
+      if (!jobs.has(job.id)) throw new Error(`"${job.title}" has already ended.`);
+      if (job.wrapping) throw new Error('The job is already being wrapped up.');
+      progress = jobProgress(job, closeOwner);
     }
+    if (!progress.ready) throw new Error(notReadyText(job, progress));
   } else {
     // You see what the job did before its sessions close, and wrap it up from there.
     const yes = await reviewJob(job);
@@ -4587,7 +4615,22 @@ function updateTitles() {
     await saveSettings({ restoreOnLaunch: false });
     restoreWorkspace();
   }
+  // An update puts aside any edits made to the app's own files. Say so once, because the app would
+  // otherwise seem to have gone back to how it was.
+  const note = settings.updateNote;
+  if (note?.files?.length) {
+    await saveSettings({ updateNote: null });
+    showNotice('The update put your own edits aside', asideText(note), 120000);
+  }
 })();
+
+function asideText(note) {
+  const files = note.files.length > 3 ? `${note.files.slice(0, 3).join(', ')} and ${note.files.length - 3} more` : note.files.join(', ');
+  return (
+    `${files} had been edited in ${tildePath(note.folder || '')}. The update needs the released files, so it put your edits aside and kept them. ` +
+    'To see them, run "git stash list" in that folder. Anything you had changed in the code is back to how the release has it.'
+  );
+}
 
 // ---------- Terminals opened by Claude ----------
 

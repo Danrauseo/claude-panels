@@ -320,8 +320,9 @@ const TOOLS = [
     description:
       'Close the terminals in one of your jobs once they have all finished and reported back to you. A ' +
       'terminal that another job also uses stays open. Their conversations are kept, so the user can resume ' +
-      'any of them later. It does nothing while a terminal it would close is still working or waiting for the ' +
-      'user. Tell the user what the job produced first.',
+      'any of them later, and wrapping up loses nothing. Call it yourself as soon as the job is done, without ' +
+      'asking the user first. It waits a short while for a terminal that is just finishing its turn. If a ' +
+      'terminal is still working or waiting for the user, it says which one, so you can tell the user.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -669,6 +670,10 @@ async function waitForReport(args) {
     }
   }
   if (still.length) lines.push(`After ${minutes} minutes these have not reported yet. Call wait_for_report again to keep waiting.\n${still.join('\n')}`);
+  // The moment the reports are in is the moment a job gets left open, so say what to do with it now.
+  else if (r.terminals.some((t) => t.state === 'reported')) {
+    lines.push('Every terminal has reported. Unless you are about to give them more work, wrap the job up now with wrap_up_job, and tell the user the result.');
+  }
   return lines.join('\n\n');
 }
 
@@ -695,7 +700,7 @@ async function callTool(name, args, requestId) {
     return `The job "${r.title}" is ${r.access}. It has ${r.members} terminal${r.members === 1 ? '' : 's'} so far.${added}`;
   }
   if (name === 'wrap_up_job') {
-    const r = await askApp('/wrap-up', { from: SELF, job: args.job });
+    const r = await askApp('/wrap-up', { from: SELF, job: args.job }, 75000);
     const kept = (r.kept || []).map((k) => ` Terminal ${k.number} stays open because "${k.job}" also uses it.`).join('');
     return `Wrapped up "${r.title}". Closed ${r.closed} terminal${r.closed === 1 ? '' : 's'}. Their conversations are kept.${kept}`;
   }
