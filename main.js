@@ -67,28 +67,34 @@ const DEFAULT_SETTINGS = {
   maxOpens: 4, // the most terminals Claude may open in any ten minutes
 };
 
+const { readSaved, saveChanged, editedFiles } = require('./lib/settings-file');
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 
-function loadSettings() {
-  try {
-    const saved = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
-    if (saved.threeLayout && !saved.oddLayout) saved.oddLayout = saved.threeLayout === 'columns' ? 'side' : 'bottom';
-    return {
-      ...DEFAULT_SETTINGS,
-      ...saved,
-      prompts: { ...DEFAULT_PROMPTS, ...(saved.prompts || {}) },
-      simple: { ...DEFAULT_SETTINGS.simple, ...(saved.simple || {}) },
-    };
-  } catch {
-    return { ...DEFAULT_SETTINGS, prompts: { ...DEFAULT_PROMPTS }, simple: { ...DEFAULT_SETTINGS.simple } };
-  }
+// What was saved, with the defaults for anything it does not hold.
+function fillSettings(saved) {
+  if (saved.threeLayout && !saved.oddLayout) saved.oddLayout = saved.threeLayout === 'columns' ? 'side' : 'bottom';
+  return {
+    ...DEFAULT_SETTINGS,
+    ...saved,
+    prompts: { ...DEFAULT_PROMPTS, ...(saved.prompts || {}) },
+    simple: { ...DEFAULT_SETTINGS.simple, ...(saved.simple || {}) },
+  };
 }
 
 let settings;
+let syncedSettings = {}; // the settings as this copy of the app last read or wrote them
 
+function loadSettings() {
+  const loaded = fillSettings(readSaved(settingsFile()) || {});
+  syncedSettings = JSON.parse(JSON.stringify(loaded));
+  return loaded;
+}
+
+// Saves only what this copy changed, on top of what the file holds now. A second copy of the app, such
+// as one started with "npm start", shares the file, and must not put its older values back.
 function saveSettings() {
-  fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
-  fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2));
+  settings = saveChanged(settingsFile(), settings, syncedSettings, fillSettings);
+  syncedSettings = JSON.parse(JSON.stringify(settings));
 }
 
 function rememberRecent(dir) {
@@ -143,8 +149,11 @@ function panelsPrompt(number, name) {
     'The terminals you open are grouped into jobs, shown in the sidebar. Give each separate piece of work its own ' +
     'job name with the job field of open_terminal, so each job can be wrapped up on its own. With set_job you can ' +
     'rename a job, make it open to other terminals (it is closed by default), or add a terminal you already opened ' +
-    'to another of your jobs. When every terminal in a job has reported back and you have told the user the ' +
-    'result, call wrap_up_job with that job name to close them. A terminal that another job also uses stays open. ' +
+    'to another of your jobs. Finish what you start: as soon as every terminal in a job has reported back and ' +
+    'you have what you need from them, tell the user the result and call wrap_up_job with that job name in the ' +
+    'same turn. Do not ask the user whether to wrap up and do not leave it for them, because wrapping up loses ' +
+    'nothing: every conversation is kept and can be resumed. Keep a job open only if you are about to give its ' +
+    'terminals more work. A terminal that another job also uses stays open. ' +
     'To run several terminals at the same time and carry on only when they have all finished, open each one with ' +
     'wait set to true, then call wait_for_report with their numbers. It returns their reports as its result. ' +
     'If you run in Code Mode, you can open them and wait for them from one piece of code. ' +
@@ -1220,6 +1229,8 @@ ipcMain.handle('update:run', async (_e, workspace, tag) => {
     // npm rewrites package-lock.json on some Macs, so that file is put back first. Any other changes
     // to files in the folder, such as an edited package.json, would stop the merge, so they are put
     // aside with git stash. Nothing is thrown away: "git stash list" in the folder shows them.
+    // Which files were edited is noted first, so the app can say so the next time it starts.
+    const aside = editedFiles(await git(['status', '--porcelain', '--untracked-files=no']).catch(() => ''));
     await runStep(
       'Downloading',
       'Getting the new version from GitHub.',
@@ -1229,6 +1240,10 @@ ipcMain.handle('update:run', async (_e, workspace, tag) => {
         'git fetch --tags --quiet && git merge --ff-only --quiet "refs/tags/$CP_TAG"',
       { CP_TAG: tag }
     );
+    if (aside.length) {
+      settings = { ...settings, updateNote: { tag, files: aside, folder: sourceDir } };
+      saveSettings();
+    }
     // npm install can rewrite package.json and package-lock.json, which would block the next update.
     await runStep('Preparing', 'Installing what the new version needs.', 'npm install && (git checkout -- package.json package-lock.json 2>/dev/null; true)');
     await runStep('Building', 'Takes a few minutes. The first time, macOS asks for your password.', 'npm run dist');

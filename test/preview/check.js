@@ -534,6 +534,54 @@ const root = path.resolve(__dirname, '../..');
   await tab.waitForTimeout(1800);
   say('Wrap up closes the job\'s sessions and ends the job', await tab.evaluate(() => window.wrapDone?.closed === 2 && !panels.some((p) => p.number === 3 || p.number === 2) && ![...jobs.values()].some((j) => j.title === 'Job A')), await tab.evaluate(() => JSON.stringify(window.wrapDone)));
 
+  // Claude can wrap a job up itself. A terminal hands in its report a moment before its own turn ends, so
+  // the app waits a short while for a terminal that is just finishing before it says no.
+  const jobC = await tab.evaluate(async () => {
+    await fake.open('c', { from: 1, folder: '/Users/sam/code/cli', harnessName: 'cli', task: 'z', background: true, job: 'Job C' });
+    const job = [...jobs.values()].find((j) => j.title === 'Job C');
+    const member = panels.find((p) => job.members.has(p.number));
+    fake.activity[member.sessionId] = { ...(fake.activity[member.sessionId] || {}), working: true };
+    return { member: member.number, session: member.sessionId };
+  });
+  await tab.waitForTimeout(2600);
+  const asking = tab.evaluate(async () => {
+    const started = Date.now();
+    try {
+      const r = await wrapUpJob([...jobs.values()].find((j) => j.title === 'Job C'), { byClaude: true });
+      return { closed: r.closed, ms: Date.now() - started };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  await tab.waitForTimeout(500);
+  const stillThere = await tab.evaluate((n) => panels.some((p) => p.number === n), jobC.member);
+  await tab.evaluate((s) => (fake.activity[s].working = false), jobC.session);
+  const wrapped = await asking;
+  say('when Claude wraps a job up, the app waits for a terminal that is just finishing', stillThere && wrapped.closed === 1 && wrapped.ms > 500 && await tab.evaluate((n) => !panels.some((p) => p.number === n) && ![...jobs.values()].some((j) => j.title === 'Job C'), jobC.member), JSON.stringify(wrapped));
+
+  // A terminal that carries on working past that wait holds the job open, and Claude is told which one.
+  const jobD = await tab.evaluate(async () => {
+    await fake.open('d', { from: 1, folder: '/Users/sam/code/cli', harnessName: 'cli', task: 'z', background: true, job: 'Job D' });
+    const job = [...jobs.values()].find((j) => j.title === 'Job D');
+    const member = panels.find((p) => job.members.has(p.number));
+    fake.activity[member.sessionId] = { ...(fake.activity[member.sessionId] || {}), working: true };
+    return { member: member.number, session: member.sessionId };
+  });
+  await tab.waitForTimeout(2600);
+  const refused = await tab.evaluate(async () => {
+    try {
+      await wrapUpJob([...jobs.values()].find((j) => j.title === 'Job D'), { byClaude: true, settleMs: 900 });
+      return '';
+    } catch (err) {
+      return err.message;
+    }
+  });
+  say('a terminal that is still working after the wait holds the job open, and Claude is told which one', refused.startsWith(`Not wrapped up yet, because in "Job D" terminal ${jobD.member}`) && refused.includes('is still working') && refused.endsWith('Call wrap_up_job again when it has finished.') && await tab.evaluate((n) => panels.some((p) => p.number === n), jobD.member), refused);
+
+  // After an update that put someone's own edits aside, the app says so once.
+  const asideLine = await tab.evaluate(() => asideText({ tag: 'v9.9.9', files: ['main.js'], folder: '/Users/sam/claude-panels' }));
+  say('the notice after an update names the edited files and where the edits are kept', asideLine.startsWith('main.js had been edited in ~/claude-panels.') && asideLine.includes('git stash list'), asideLine);
+
   console.log(problems.length ? problems.join('\n') : 'No errors in the window.');
   await browser.close();
   if (failed || problems.length) process.exit(1);
