@@ -136,7 +136,7 @@ Each harness row on the Harnesses page of Settings has a **Code Mode** switch. W
 
 ## The strip on the left
 
-A narrow strip down the left side of the window has one button for each of the app's main actions. From the top they are New terminal, the Sessions list, What needs you, the stack view and Scheduled tasks. Keyboard shortcuts and Settings are at the bottom. The What needs you button shows an amber number when anything is waiting for your answer. Scheduled tasks opens a window that lists the tasks Claude has scheduled for you, and it is the only place to edit or delete one. Hold the mouse over a button to see its name and its shortcut.
+A narrow strip down the left side of the window has one button for each of the app's main actions. From the top they are New terminal, the Sessions list, What needs you, the stack view and Scheduled tasks. Keyboard shortcuts and Settings are at the bottom. The What needs you button shows an amber number when anything is waiting for your answer. Scheduled tasks opens a window that lists the tasks and checks Claude has set up for you, and it is the only place to edit or delete one. Hold the mouse over a button to see its name and its shortcut.
 
 The icons in the strip and on the other buttons are from [Lucide](https://lucide.dev), under the ISC licence. A copy of the licence is in `renderer/lucide-licence.txt`.
 
@@ -221,6 +221,23 @@ Claude often asks for approval in a plain sentence at the end of its reply, such
 In a small terminal, Claude Code may scroll some choices out of sight. The card then shows the choices it can see and says that the rest are in the terminal. A question that lets you pick more than one choice has to be answered in the terminal.
 
 Only you can answer these. Claude in one terminal cannot approve anything for another.
+
+## Scheduled tasks and checks
+
+Claude in any terminal can set up work for later. You ask in plain words, and Claude uses one of two tools. In both cases the app shows you a card with the details first, and nothing is saved unless you press Save. The Scheduled tasks window lists everything that is saved, and it is the only place to edit or delete one.
+
+**A scheduled task** runs at a set time, once or on a repeat. When it is due, a reminder card appears. Accept opens a new background terminal in the task's harness with the saved prompt. You can also snooze it or skip it.
+
+**A check** is for finding out when something happens or changes, such as the checks on a pull request finishing, a file appearing or a page going down. Claude writes a shell command, and the app runs that command on a timer, from once a minute to once a day. No model is called while there is nothing to tell, so a check costs no tokens until it finds something.
+
+A check finds something when its command prints a line that it did not print the time before. Claude is told to write the command so that it prints one short line for each thing worth telling, and nothing otherwise. When it finds something, a card shows the new lines. Open a terminal starts a new background terminal that gets the saved task and only those new lines, 30 at most, so a noisy command cannot fill a session with output.
+
+- **Opening without asking.** The card that asks you to save a check has a box called "Open the terminal without asking me first". With it ticked, the terminal opens as soon as the check finds something. It keeps to the limits on how many terminals Claude may open, and while the terminal from its last find is still open, the next find waits as a card.
+- **Stopping at the first find.** A check for a single event, such as a build finishing, ends when its card is answered. Other checks carry on until you delete them.
+- **A command that fails.** After three failed runs in a row, a card shows the reason and the check stops until you answer. Edit the check opens the Scheduled tasks window, and Try again runs the same command again.
+- **Read the command before you save.** The app runs it by itself on your Mac, in the harness's folder, with your own shell. Claude is told to write commands that only read, but the app cannot enforce that, so the card shows the whole command.
+
+Checks run only while Claude Panels is open. A check keeps its place across a restart, and it does not report the same line again.
 
 ## Terminals that open terminals
 

@@ -641,6 +641,83 @@ const root = path.resolve(__dirname, '../..');
   const asideLine = await tab.evaluate(() => asideText({ tag: 'v9.9.9', files: ['main.js'], folder: '/Users/sam/claude-panels' }));
   say('the notice after an update names the edited files and where the edits are kept', asideLine.startsWith('main.js had been edited in ~/claude-panels.') && asideLine.includes('git stash list'), asideLine);
 
+  // A check: a command the app runs on a timer. Claude asks to save one, and the user sees the command first.
+  const confirm = tab.evaluate(() => new Promise((resolve) => {
+    window.aCheck = {
+      id: 'c1', title: 'Checks on pull request 12', prompt: 'Find out why the check failed and fix it.', harness: 'cli', folder: '/Users/sam/code/cli',
+      check: { command: "gh pr checks 12 --json name,state -q '.[] | select(.state==\"FAILURE\") | .name'", every: 10, start: false, once: false },
+      scheduleText: 'Checks every 10 minutes', nextRunText: 'today at 10am', createdText: 'Monday 14 December', createdBy: { name: '1-manage' },
+      status: 'active', pending: null, lastCheck: null,
+    };
+    fake.app('k1', 'schedule-confirm', aCheck);
+    const t = setInterval(() => fake.results.k1 && (clearInterval(t), resolve(fake.results.k1)), 50);
+  }));
+  await tab.waitForTimeout(300);
+  const confirmCard = tab.locator('.reminder-card.confirm');
+  say('the card for a new check shows the whole command and what a find starts', (await confirmCard.locator('.reminder-prompt.code').innerText()).includes('gh pr checks 12') && (await confirmCard.innerText()).includes('Find out why the check failed') && (await confirmCard.innerText()).includes('wants to run a check'), await confirmCard.innerText());
+  say('opening a terminal without asking starts unticked', !(await confirmCard.locator('.reminder-choice input').isChecked()));
+  await confirmCard.locator('.reminder-choice input').check();
+  await confirmCard.locator('.btn.primary').click();
+  const savedCheck = await confirm;
+  say('Save answers with the choice the user made on the card', savedCheck.saved === true && savedCheck.start === true, JSON.stringify(savedCheck));
+
+  // The command printed something new, so the check has a card with the new lines.
+  await tab.evaluate(() => {
+    fake.tasks = [{ ...aCheck, pending: { since: 1, missed: 1, found: 'lint\nbuild', count: 2 }, lastCheck: { at: 1, found: 2 }, lastCheckText: 'today at 10am' }];
+    fake.tasksDue(fake.tasks);
+  });
+  await tab.waitForTimeout(300);
+  const findCard = tab.locator('.reminder-card:not(.confirm)');
+  say('a check that found something shows its new lines on a card', (await findCard.locator('.reminder-prompt.code').innerText()) === 'lint\nbuild' && (await findCard.locator('.reminder-meta').innerText()) === 'Checks every 10 minutes. It found 2 new lines.', await findCard.innerText());
+  const countBefore = await tab.evaluate(() => panels.length);
+  await findCard.locator('.btn.primary').click();
+  await tab.waitForTimeout(500);
+  const checkOpened = await tab.evaluate(() => {
+    const p = panels.find((x) => x.taskId === 'c1');
+    return { count: panels.length, title: p?.title, answered: fake.answered?.at(-1), first: p?.firstMessage || '' };
+  });
+  say('Open a terminal starts one for the check and answers the card', checkOpened.count === countBefore + 1 && checkOpened.answered?.[0] === 'c1' && checkOpened.answered?.[1] === 'accept', JSON.stringify(checkOpened));
+
+  // While that terminal is open, a check that may start by itself leaves its next find as a card.
+  await tab.evaluate(async () => {
+    fake.tasks = [{ ...aCheck, check: { ...aCheck.check, start: true }, pending: { since: 2, missed: 1, found: 'deploy', count: 1 } }];
+    fake.tasksDue(fake.tasks);
+    await fake.taskStart('c1');
+  });
+  await tab.waitForTimeout(400);
+  say('a find waits as a card while the terminal from the last find is still open', await tab.evaluate(() => panels.filter((x) => x.taskId === 'c1').length === 1 && fake.tasks[0].pending !== null));
+  await tab.evaluate(async () => {
+    closePanel(panels.find((x) => x.taskId === 'c1'), { confirmed: true });
+    await fake.taskStart('c1');
+  });
+  await tab.waitForTimeout(500);
+  say('once that terminal has closed, the check opens a terminal by itself', await tab.evaluate(() => panels.filter((x) => x.taskId === 'c1').length === 1 && fake.tasks[0].pending === null && fake.answered.at(-1)[1] === 'accept'));
+
+  // A command that keeps failing says so, and the list shows the check with its command.
+  await tab.evaluate(() => {
+    closePanel(panels.find((x) => x.taskId === 'c1'), { confirmed: true });
+    document.querySelectorAll('.reminder-card').forEach((c) => c.remove());
+    reminderCards.clear();
+    fake.tasks = [{ ...aCheck, id: 'c2', pending: { since: 3, missed: 1, failing: 'zsh: command not found: gh' }, lastCheck: { at: 3, error: 'zsh: command not found: gh' }, lastCheckText: 'today at 10am' }];
+    fake.tasksDue(fake.tasks);
+  });
+  await tab.waitForTimeout(300);
+  const failing = tab.locator('.reminder-card');
+  say('a check whose command keeps failing shows the reason', (await failing.locator('.reminder-prompt.code').innerText()) === 'zsh: command not found: gh' && (await failing.locator('.btn.primary').innerText()) === 'Edit the check', await failing.innerText());
+  await failing.locator('.btn.primary').click();
+  await tab.waitForTimeout(300);
+  const checkRow = tab.locator('#tasks-dialog[open] .task-row');
+  say('the Scheduled tasks window lists the check with its command and its state', (await checkRow.locator('.task-prompt.code').innerText()).includes('gh pr checks 12') && (await checkRow.locator('.task-meta').innerText()).includes('Its command keeps failing'), await checkRow.innerText());
+  await checkRow.locator('.link-btn', { hasText: 'Edit' }).click();
+  await tab.locator('.task-edit textarea.code').fill('gh pr checks 13');
+  await tab.locator('.task-edit input[type=number]').first().fill('30');
+  const scheduleHidden = await tab.evaluate(() => [...document.querySelectorAll('.task-edit .field')].filter((f) => f.querySelector('input[type=time], input[type=date]')).every((f) => f.hidden));
+  await tab.locator('.task-edit .btn.primary').click();
+  await tab.waitForTimeout(200);
+  const edited = await tab.evaluate(() => fake.edited);
+  say('editing a check saves its command and timer, and shows no schedule fields', scheduleHidden && edited?.[0] === 'c2' && edited[1].check.command === 'gh pr checks 13' && edited[1].check.every === 30 && edited[1].check.start === false, JSON.stringify(edited));
+  await tab.evaluate(() => document.getElementById('tasks-dialog').close());
+
   console.log(problems.length ? problems.join('\n') : 'No errors in the window.');
   await browser.close();
   if (failed || problems.length) process.exit(1);
