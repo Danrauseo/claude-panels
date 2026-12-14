@@ -12,7 +12,7 @@ const { execFile } = require('child_process');
 const { findSessionFile, readTranscript, searchTranscript, formatTranscript } = require('../lib/transcript');
 const { rankExperts } = require('../lib/experts');
 const { cleanDraft, draftResult, stillWaiting } = require('../lib/draft');
-const { cleanResult, resultShown } = require('../lib/result');
+const { cleanResult, resultShown, cleanWait, waitShown } = require('../lib/result');
 
 const REGISTRY = process.env.CLAUDE_PANELS_REGISTRY; // the terminals open in the app
 const CVS = process.env.CLAUDE_PANELS_CVS; // the CVs the app keeps for sessions
@@ -238,6 +238,30 @@ const TOOLS = [
         },
         draft_id: { type: 'string', description: 'Only for waiting longer on a draft you have already shown. Give the id from the earlier result and nothing else.' },
       },
+    },
+  },
+  {
+    name: 'needs_user',
+    description:
+      'Tell the user that you have stopped and what you need from them to carry on: an answer, a decision, a ' +
+      'go-ahead, access, or something only they can do. Call it as the last thing in your turn, whenever you ' +
+      'would otherwise end on a question or a request and wait. The user may be looking at another terminal, ' +
+      'and this puts your request in the list of what needs them, where they can reply. It does not wait for ' +
+      'the answer: their reply arrives as their next message. Do not call it when you have simply finished.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        need: {
+          type: 'string',
+          description: 'One or two plain sentences saying what you need from the user, complete enough to answer without reading your terminal.',
+        },
+        replies: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Up to three short replies the user is likely to give, such as "Yes, go ahead". Each becomes a button.',
+        },
+      },
+      required: ['need'],
     },
   },
   {
@@ -684,6 +708,12 @@ async function callTool(name, args, requestId) {
   if (name === 'wait_for_report') return waitForReport(args);
   if (name === 'schedule_task') return scheduleTask(args);
   if (name === 'show_draft') return showDraft(args, requestId);
+  if (name === 'needs_user') {
+    const wait = cleanWait(args);
+    if (!wait.need) throw new Error('Say what you need from the user.');
+    await askApp('/needs-user', { from: SELF, wait });
+    return waitShown();
+  }
   if (name === 'show_result') {
     const r = await askApp('/result', { from: SELF, result: cleanResult(args) });
     return resultShown(r.quiet);

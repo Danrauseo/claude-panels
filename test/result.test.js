@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { cleanResult, resultShown } = require('../lib/result');
+const { cleanResult, resultShown, cleanWait, waitShown } = require('../lib/result');
 
 test('a result is tidied into the shape the window uses', () => {
   const r = cleanResult({
@@ -51,4 +51,14 @@ test('the tool tells Claude what happens next', () => {
   assert.match(resultShown(false), /showing in the app/);
   assert.match(resultShown(false), /short reply/);
   assert.match(resultShown(true), /report back/);
+});
+
+test('what Claude needs when it stops is tidied, with up to three replies', () => {
+  assert.deepStrictEqual(cleanWait({ need: '  I need the login for\n the staging site.  ', replies: ['Use the test account', '', 'Skip staging', 'Skip staging', 'A', 'B'] }), {
+    need: 'I need the login for the staging site.',
+    replies: ['Use the test account', 'Skip staging', 'A'],
+  });
+  assert.deepStrictEqual(cleanWait({ need: 'x' }), { need: 'x', replies: [] });
+  assert.deepStrictEqual(cleanWait({}), { need: '', replies: [] });
+  assert.ok(/End your turn now/.test(waitShown()));
 });

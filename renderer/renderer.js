@@ -2549,6 +2549,8 @@ const MARK_ART = {
 function markKind(p) {
   const state = stateOf(p);
   if (state !== 'asking') return state;
+  // A terminal that has stopped to wait for your reply is asking you something, with no prompt on screen.
+  if (!p.prompt && waits.some((w) => w.panel === p)) return 'question';
   return p.prompt && !p.prompt.permission ? 'question' : 'approve';
 }
 
@@ -2916,7 +2918,71 @@ function attentionItems() {
     for (const r of job.requests) items.push({ id: 'r' + r.id, kind: 'access', panel: r.from, job, request: r, since: r.at });
   }
   for (const d of drafts) items.push({ id: 'd' + d.id, kind: 'draft', panel: d.panel, draft: d, since: d.at });
+  for (const w of waits) items.push({ id: 'w' + w.id, kind: 'wait', panel: w.panel, wait: w, since: w.at });
   return items.sort((a, b) => a.since - b.since);
+}
+
+// ---------- Waiting for you ----------
+
+// A terminal that has stopped and cannot carry on without you. Claude says so with the panels needs_user
+// tool at the end of its turn. When a turn ends on a question and Claude did not call the tool, the app
+// adds the same item itself from the saved session, so nothing waits for you without you knowing. It
+// goes when you reply, when you carry on in that terminal, or when you dismiss it.
+const waits = []; // one for each terminal at most, oldest first
+
+function addWait(panel, need, replies, by) {
+  const old = waits.findIndex((w) => w.panel === panel);
+  if (old >= 0) waits.splice(old, 1);
+  // turn: 0 until its terminal is seen working, 1 while it works, 2 once it has stopped. The app adds
+  // its own after the terminal has stopped.
+  waits.push({ id: Math.random().toString(36).slice(2), at: Date.now(), panel, need, replies, by, turn: by === 'app' ? 2 : 0 });
+}
+
+function waitRequest({ from, wait }) {
+  const panel = panels.find((p) => p.number === Number(from));
+  if (!panel) return { error: 'Only a terminal that is open in Claude Panels can do this.' };
+  if (!wait?.need) return { error: 'Say what you need from the user.' };
+  addWait(panel, wait.need, Array.isArray(wait.replies) ? wait.replies : [], 'claude');
+  panel.needsApproval = true;
+  drawMark(panel);
+  drawDock();
+  drawReview();
+  drawStatusLine();
+  return { shown: true };
+}
+
+// Runs once a second with the scan for prompts.
+function sweepWaits() {
+  for (const w of [...waits]) {
+    const p = w.panel;
+    const working = p.lightState === 'working';
+    let gone = !panels.includes(p) || !p.running;
+    if (w.turn === 0 && working) w.turn = 1;
+    else if (w.turn === 1 && !working) w.turn = 2;
+    else if (w.turn === 2 && working) gone = true; // you have carried on in that terminal
+    if (gone) waits.splice(waits.indexOf(w), 1);
+  }
+  // A turn that ended on a question, with nothing else to tell you. Each such turn is looked at once.
+  // A terminal that another terminal opened reports to that terminal, so its closing question is for
+  // that terminal and not for you. It can still ask for you with the tool.
+  for (const p of panels) {
+    const question = p.activity?.question;
+    if (!question || !p.running || p.openedBy || p.lightState === 'working') continue;
+    if (p.questionSeen === p.activity.questionAt) continue;
+    p.questionSeen = p.activity.questionAt;
+    if (p.prompt || waits.some((w) => w.panel === p) || drafts.some((d) => d.panel === p)) continue;
+    addWait(p, question, [], 'app');
+  }
+}
+
+// how: { say } with your reply, or 'dismiss'.
+function answerWait(item, how) {
+  const say = typeof how === 'object' ? String(how.say || '').trim() : '';
+  if (typeof how === 'object' && !say) return;
+  const i = waits.indexOf(item.wait);
+  if (i >= 0) waits.splice(i, 1);
+  if (say) sendToTerminal(item.panel, say);
+  afterAnswer();
 }
 
 // ---------- Results ----------
@@ -3158,8 +3224,12 @@ function scanApprovals() {
     const prompt = readApproval(p);
     if (prompt?.key !== p.prompt?.key) p.promptSince = Date.now();
     p.prompt = prompt;
-    // A terminal that is showing you a draft is waiting for you too, though its screen has no prompt.
-    p.needsApproval = Boolean(prompt) || drafts.some((d) => d.panel === p);
+  }
+  sweepWaits();
+  for (const p of panels) {
+    // A terminal that is showing you a draft, or has stopped to wait for you, needs you too, though its
+    // screen has no prompt.
+    p.needsApproval = Boolean(p.prompt) || drafts.some((d) => d.panel === p) || waits.some((w) => w.panel === p);
     drawMark(p);
   }
   drawDock();
@@ -3173,6 +3243,7 @@ function itemWords(item) {
   if (item.kind === 'access') return `wants to ${item.request.tool === 'SendMessage' ? 'message' : 'read'} a session`;
   if (item.kind === 'draft') return 'has a draft for you';
   if (item.kind === 'result') return 'has finished';
+  if (item.kind === 'wait') return 'is waiting for you';
   if (!item.prompt.permission) return 'is asking you';
   const kind = item.call?.kind;
   return kind === 'command' ? 'wants to run a command' : kind === 'file' ? 'wants to change a file' : 'needs your approval';
@@ -3198,7 +3269,7 @@ function itemMark(item) {
 
 // A question shows the question mark. Anything that waits for your approval shows the two bars.
 function itemKind(item) {
-  return item.kind === 'prompt' && !item.prompt.permission ? 'question' : 'approve';
+  return item.kind === 'wait' || (item.kind === 'prompt' && !item.prompt.permission) ? 'question' : 'approve';
 }
 
 // The terminal's key, as a button that goes to it.
@@ -3220,6 +3291,7 @@ function itemLine(item) {
   if (item.kind === 'access') return `${itemWords(item)}: ${item.request.target.title || item.request.target.name}`;
   if (item.kind === 'draft') return item.draft.title;
   if (item.kind === 'result') return item.result.title;
+  if (item.kind === 'wait') return item.wait.need;
   const call = item.call;
   if (call?.kind === 'question') return call.header || PanelsPrompt.splitQuestion(call.question).title || item.prompt.question;
   if (call?.kind === 'command') return call.description || call.command;
@@ -3289,6 +3361,41 @@ function choiceButtons(item, full) {
       });
       box.append(say);
     }
+    return box;
+  }
+  if (item.kind === 'wait') {
+    // Each reply Claude suggested is a button. The larger window also has a box to type any reply.
+    const w = item.wait;
+    w.replies.forEach((reply, i) => {
+      const b = el('button', 'btn' + (i === 0 ? ' primary' : ''));
+      if (full) b.append(el('kbd', null, String(i + 1)), reply);
+      else b.textContent = reply;
+      b.addEventListener('click', () => answerWait(item, { say: reply }));
+      box.append(b);
+    });
+    if (full) {
+      const say = el('input', 'draft-say');
+      say.type = 'text';
+      say.placeholder = 'Reply';
+      say.title = `Press Return to send this to Claude in terminal ${item.panel.number}`;
+      say.setAttribute('aria-label', `Reply to terminal ${item.panel.number}`);
+      say.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.isComposing) return;
+        // Without this the same press of Return also reaches the terminal that gets the focus next.
+        e.preventDefault();
+        answerWait(item, { say: say.value });
+      });
+      box.append(say);
+    } else {
+      const reply = el('button', 'btn' + (w.replies.length ? '' : ' primary'), 'Reply');
+      reply.title = 'Type a reply (⌘I)';
+      reply.addEventListener('click', () => openReview(item.id));
+      box.append(reply);
+    }
+    const dismiss = el('button', 'btn', 'Dismiss');
+    dismiss.title = 'Take this off the list. The terminal stays as it is.';
+    dismiss.addEventListener('click', () => answerWait(item, 'dismiss'));
+    box.append(dismiss);
     return box;
   }
   if (item.kind === 'draft') {
@@ -3370,6 +3477,10 @@ function itemSummary(item) {
     if (r.notDone.length) box.append(el('div', 'ask-text', `Not done: ${r.notDone[0]}`));
     return box;
   }
+  if (item.kind === 'wait') {
+    box.append(el('div', 'ask-title', 'Waiting for your reply'), el('div', 'ask-text', item.wait.need));
+    return box;
+  }
   if (item.kind === 'draft') {
     // The card shows the start of the draft. The larger window shows all of it, and lets you change it.
     const start = item.draft.kind === 'document' ? item.draft.now.text.replace(/^\s*(#{1,6}|[-*+>])\s+/gm, '').replace(/[*_`|]/g, '') : item.draft.now.text;
@@ -3401,7 +3512,7 @@ function drawDock() {
   const seen = (p) => visiblePanels().includes(p) || p === peeked;
   const useBody = view !== 'grid' || !focused || !seen(focused);
   // A prompt or a result from the terminal you are using is already in front of you, so it gets no card.
-  const own = (i) => (i.kind === 'prompt' || i.kind === 'result') && i.panel === focused && !useBody;
+  const own = (i) => (i.kind === 'prompt' || i.kind === 'result' || i.kind === 'wait') && i.panel === focused && !useBody;
   const items = reviewDialog.open ? [] : reviewItems().filter((i) => !own(i));
   if (!items.length) {
     dock.remove();
@@ -3867,6 +3978,12 @@ function reviewBody(item) {
     );
     return box;
   }
+  if (item.kind === 'wait') {
+    const who = `${numLabel(item.panel.number)} ${item.panel.harnessName || baseName(item.panel.cwd || '')}`;
+    box.append(el('h3', 'review-title', `${who} is waiting for your reply`), richText(item.wait.need));
+    if (item.wait.by === 'app') box.append(el('div', 'draft-hint', 'Claude ended its turn on this question.'));
+    return box;
+  }
   if (item.kind === 'result') {
     box.append(el('h3', 'review-title', item.result.title));
     // From a result, a document shows what changed since your last message to that terminal.
@@ -4085,6 +4202,14 @@ reviewDialog.addEventListener('keydown', (e) => {
       if (e.key === '1') {
         e.preventDefault();
         answerResult(item, 'ok');
+      }
+      return;
+    }
+    if (item?.kind === 'wait') {
+      const reply = item.wait.replies[Number(e.key) - 1];
+      if (reply) {
+        e.preventDefault();
+        answerWait(item, { say: reply });
       }
       return;
     }
@@ -4432,6 +4557,7 @@ api.onAppRequest(async (id, kind, payload) => {
     else if (kind === 'schedule-confirm') api.appResult(id, await confirmSchedule(payload));
     else if (kind === 'draft') api.appResult(id, await draftRequest(payload));
     else if (kind === 'result') api.appResult(id, resultRequest(payload));
+    else if (kind === 'wait') api.appResult(id, waitRequest(payload));
     else if (kind === 'draft-drop') {
       const d = drafts.find((x) => x.id === payload.id && x.panel.number === Number(payload.from));
       if (d) dropDraft(d);

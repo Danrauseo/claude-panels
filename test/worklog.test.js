@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { newLog, addLines, summary } = require('../lib/worklog');
+const { newLog, addLines, summary, closingQuestion } = require('../lib/worklog');
 
 const use = (name, input) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `${name}-${Math.random()}`, name, input }] } });
 
@@ -31,4 +31,21 @@ test('the log remembers the 40 files changed last', () => {
   assert.strictEqual(changed.length, 40);
   assert.strictEqual(changed[0], '/tmp/f5.txt');
   assert.strictEqual(changed[39], '/tmp/f44.txt');
+});
+
+test('a message that ends on a question gives that question', () => {
+  assert.strictEqual(closingQuestion('The draft is ready.\n\nShall I send it to Priya now?'), 'Shall I send it to Priya now?');
+  assert.strictEqual(closingQuestion('I found two ways to do it. Which one do you want me to use?'), 'Which one do you want me to use?');
+  assert.strictEqual(closingQuestion('Done.\n\n**Want me to publish v1.7.1 as well?**'), 'Want me to publish v1.7.1 as well?');
+});
+
+test('a message that does not end on a question gives nothing', () => {
+  assert.strictEqual(closingQuestion('Is it ready? Yes. I sent it at 14:02.'), '');
+  assert.strictEqual(closingQuestion('The tests pass.'), '');
+  assert.strictEqual(closingQuestion(''), '');
+  assert.strictEqual(closingQuestion('Here is the query:\n```sql\nSELECT 1 WHERE a = ?\n```'), '');
+});
+
+test('a very short closing question keeps the line it is in', () => {
+  assert.strictEqual(closingQuestion('I can delete the old branch too. OK?'), 'I can delete the old branch too. OK?');
 });

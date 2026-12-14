@@ -184,6 +184,10 @@ function panelsPrompt(number, name) {
     'shows it as a card with a button that opens each thing you made, and keeps it with the job, so the user ' +
     'can see what was done without reading your terminal. Be plain about what is not done. Do not call it for ' +
     'an answer to a question, or for a small change the user watched you make. After it, keep your reply short.\n\n' +
+    'When you stop and cannot carry on without the user, because you need an answer, a decision, a go-ahead, ' +
+    'access or something only they can do, call the panels needs_user tool as the last thing in your turn and ' +
+    'say what you need. The user is often looking at another terminal, and a question left in your last ' +
+    'message waits there unseen. Do not call it when you have simply finished.\n\n' +
     'When you change a file, use your own editing tools and not a shell command where you can. The app shows ' +
     'the user what changed from the record those tools leave, and a shell command leaves none.';
   if (settings.autoCVs !== false) {
@@ -583,6 +587,7 @@ function startControlServer() {
       if (req.url === '/draft-drop') return reply(200, await askWindow('draft-drop', args));
       // A result does not wait for the user. The window takes it and answers at once.
       if (req.url === '/result') return reply(200, await askWindow('result', args));
+      if (req.url === '/needs-user') return reply(200, await askWindow('wait', args));
       reply(404, { error: 'Unknown request.' });
     } catch (err) {
       reply(400, { error: err.message });
@@ -747,6 +752,8 @@ function readActivity(file) {
   const calls = new Map();
   let working = false;
   let last = null;
+  let said = ''; // the text Claude ended on, if nothing came after it in the turn
+  let saidAt = 0;
 
   for (const line of lines) {
     if (!/"type":"(user|assistant|system)"/.test(line)) continue;
@@ -762,7 +769,12 @@ function readActivity(file) {
     } else if (entry.type === 'assistant' && Array.isArray(content)) {
       working = true;
       for (const c of content) {
+        if (c.type === 'text' && c.text && !entry.isApiErrorMessage) {
+          said = c.text;
+          saidAt = entry.timestamp ? Date.parse(entry.timestamp) : 0;
+        }
         if (c.type !== 'tool_use') continue;
+        said = '';
         const call = {
           name: c.name,
           input: clipInput(c.input),
@@ -779,13 +791,17 @@ function readActivity(file) {
     } else if (entry.type === 'user' && interrupted(content)) {
       // The user pressed Esc. The turn is over, and the calls it was waiting on will get no result.
       working = false;
+      said = '';
       pending.clear();
     } else if (entry.type === 'user') {
       if (typeof content === 'string') {
         const done = content.match(/<tool-use-id>([\w-]+)<\/tool-use-id>/);
         if (done) background.delete(done[1]);
         if (done) pending.delete(done[1]);
-        else if (!content.startsWith('<')) working = true;
+        else if (!content.startsWith('<')) {
+          working = true;
+          said = '';
+        }
       } else if (Array.isArray(content)) {
         for (const c of content) {
           if (c.type === 'tool_result') {
@@ -796,6 +812,7 @@ function readActivity(file) {
             }
           } else if (c.type === 'text' && !c.text.startsWith('<')) {
             working = true;
+            said = '';
           }
         }
       }
@@ -807,6 +824,10 @@ function readActivity(file) {
     .map(([id, c]) => ({ id, description: c.description, since: c.since }));
   return {
     working,
+    // The question Claude ended its turn on, if it did. The window shows it in what needs you, so a
+    // terminal does not wait for an answer without the user knowing.
+    question: working ? '' : worklog.closingQuestion(said),
+    questionAt: saidAt,
     // The tool calls Claude is waiting on, with what they were given, so an approval card can show the whole
     // command, file change or question.
     asks: [...pending.values()].filter((c) => !c.agent).slice(-4).map((c) => ({ name: c.name, input: c.input })),
