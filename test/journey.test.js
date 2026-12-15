@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const J = require('../renderer/journey');
-const { parseConnectors } = require('../lib/connectors');
+const { parseConnectors, parseAuth } = require('../lib/connectors');
 
 const connectors = [
   { name: 'claude.ai Gmail', state: 'connected' },
@@ -21,6 +21,15 @@ test("Claude Code's list of connectors is read as names and states", () => {
     { name: 'plugin:slack:slack', state: 'failed' },
   ]);
   assert.deepEqual(parseConnectors(''), []);
+});
+
+test('the answer about Claude Code says whether it is installed and signed in', () => {
+  assert.deepEqual(parseAuth({ code: 0, stdout: 'noise from a start-up file\n{ "loggedIn": true, "email": "x" }\n', stderr: '' }), { installed: true, signedIn: true });
+  assert.deepEqual(parseAuth({ code: 1, stdout: '{"loggedIn": false}', stderr: '' }), { installed: true, signedIn: false });
+  assert.deepEqual(parseAuth({ code: 127, stdout: '', stderr: 'zsh: command not found: claude' }), { installed: false, signedIn: false });
+  assert.deepEqual(parseAuth({ error: 'spawn failed' }), { installed: false, signedIn: false });
+  // An older Claude Code that cannot answer is not treated as signed out.
+  assert.deepEqual(parseAuth({ code: 1, stdout: "error: unknown command 'status'", stderr: '' }), { installed: true, signedIn: null });
 });
 
 test('only the connectors that serve the chosen work are listed', () => {
@@ -111,7 +120,7 @@ test('the brief gives Claude the answers, a plan to show first, and the limits',
     'Never do this without asking: email the board', 'What you can reach: Gmail', 'cli (/u/sam/cli)', 'with the Gmail connector. Only read.',
     'Make files and folders only inside this folder', 'Add no hooks', 'Use no other connector',
     '"What I will set up"', '"Set it up"', '- journal/:', '- commitments.md:', '- commitments-done.md:', '- voice.md:', '- drafts/:',
-    '"Your chief of staff"', '"Create it"', 'Worth splitting', 'show_result', 'needs_user',
+    '"Your chief of staff"', '"Create it"', 'Worth splitting', 'show_result', 'and then stop',
   ]) {
     assert.ok(brief.includes(part), `the brief should include: ${part}`);
   }
@@ -119,6 +128,13 @@ test('the brief gives Claude the answers, a plan to show first, and the limits',
   assert.ok(!brief.includes('start-of-day') && !brief.includes('people/'), 'nothing for work that was not chosen');
   assert.ok(brief.length < 8000, 'it fits in a first message');
   assert.ok(!/[—–]/.test(brief));
+});
+
+test('the setup session offers nothing at the end, and the first terminal after it gives the welcome', () => {
+  const j = { ...J.blank(), name: 'Sam', help: ['plan'] };
+  assert.ok(!J.buildBrief(j, {}).includes('needs_user'));
+  const hello = J.firstHello(j);
+  assert.ok(hello.includes("Sam's chief of staff") && hello.includes('needs_user') && hello.includes('three replies'));
 });
 
 test('how much is shown after the plan follows the confidence answer', () => {

@@ -12,7 +12,7 @@ const readline = require('readline');
 const { scanChanges } = require('./lib/changes');
 const { createTaskStore } = require('./lib/tasks');
 const { runCommand, cleanCheck, readRun, foundText } = require('./lib/watch');
-const { parseConnectors, installedApps } = require('./lib/connectors');
+const { parseConnectors, installedApps, parseAuth } = require('./lib/connectors');
 
 // A separate settings folder can be set for testing, so a test copy never touches the installed app's settings.
 if (process.env.CLAUDE_PANELS_PROFILE) app.setPath('userData', process.env.CLAUDE_PANELS_PROFILE);
@@ -616,6 +616,16 @@ function claudeCommand(args, { cwd = os.homedir(), timeoutMs = 60000 } = {}) {
   const quoted = args.map((a) => `'${String(a).replace(/'/g, `'\\''`)}'`).join(' ');
   return runCommand({ shell: userShell, shellArgs: ['-l', '-i', '-c'], command: `claude ${quoted}`, cwd, env: cleanEnv(), timeoutMs });
 }
+
+// Whether Claude Code is on this Mac and signed in. The journey asks before its first question, because
+// nothing after it works without both.
+ipcMain.handle('journey:ready', async () => parseAuth(await claudeCommand(['auth', 'status', '--json'], { timeoutMs: 30000 })));
+
+// Starts Claude Code's own sign-in, which opens the page in the browser. The user signs in there.
+ipcMain.handle('journey:claude-signin', async () => {
+  const run = await claudeCommand(['auth', 'login'], { timeoutMs: 300000 });
+  return { ok: run.code === 0 && !run.timedOut };
+});
 
 // The connectors Claude Code has, and the apps on this Mac.
 ipcMain.handle('journey:reach', async () => {

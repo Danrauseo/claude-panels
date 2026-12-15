@@ -1445,7 +1445,7 @@ dialog.review[open] { display: flex; flex-direction: column; }
 .journey {
   position: absolute;
   inset: 40px 0 28px var(--rail);
-  z-index: 6; /* above the terminals, below the card for what needs you */
+  z-index: 4; /* above the terminals, below the drawer that shows a background terminal and the card for what needs you */
   display: flex;
   justify-content: center;
   padding: 7vh 24px 24px;
@@ -1503,6 +1503,9 @@ button.journey-row:hover { background: var(--btn-hover); }
 .journey-foot { display: flex; gap: 8px; align-items: center; margin-top: 18px; }
 .journey-foot .btn { height: 34px; padding: 0 8px 0 13px; gap: 14px; }
 .journey-foot .link-btn { margin-left: 6px; }
+/* The way back into the setup session is there for those who want it, and does not ask to be pressed. */
+.journey-foot .btn.quiet { opacity: 0.55; }
+.journey-foot .btn.quiet:hover { opacity: 0.85; }
 .journey-feed { display: flex; flex-direction: column; gap: 6px; min-height: 96px; }
 .journey-feed span { color: var(--muted); line-height: 1.5; animation: fade-in var(--slow) ease-out; }
 .journey-feed span:last-child { color: var(--text); }

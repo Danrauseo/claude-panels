@@ -233,11 +233,17 @@
           .map((r) => `   - ${r}`)
           .join('\n')
     );
-    steps.push('When everything is saved, call the panels show_result tool. Its title says that their chief of staff is set up, and its made list holds every file and folder you made, each with its full path, so they can open any of them.');
-    steps.push('Finish with a short welcome that says what you now know about them in two or three sentences. Then call the panels needs_user tool with three replies, each a first thing you could do for them now, drawn from what they asked for.');
+    steps.push('When everything is saved, call the panels show_result tool, and then stop. Its title says that their chief of staff is set up, and its made list holds every file and folder you made, each with its full path, so they can open any of them. They will start their first piece of work in a new terminal, so offer nothing more here.');
     steps.forEach((s, i) => lines.push(`${i + 1}. ${s}`));
     return lines.join('\n');
   }
 
-  return { HELP, SERVICES, SKILL, CONFIDENCE, WRITES_TO, WRITES_FOR, blank, neededKinds, reachRows, otherConnected, knownFolders, layout, portrait, actParts, buildBrief, listWords };
+  // The first message for the terminal that Get started opens. It is a new session, so it starts with the
+  // instructions that the setup session wrote, which that session itself never ran under.
+  function firstHello(j) {
+    const name = j.name.trim() || 'the user';
+    return `Claude Panels has just finished setting you up as ${name}'s chief of staff, and ${name} has pressed Get started. Read today's note in your journal if there is one. Then welcome them in two or three sentences that say what you know about their work. Finish by calling the panels needs_user tool with three replies, each a first thing you could do for them now, drawn from what your instructions say they need.`;
+  }
+
+  return { firstHello, HELP, SERVICES, SKILL, CONFIDENCE, WRITES_TO, WRITES_FOR, blank, neededKinds, reachRows, otherConnected, knownFolders, layout, portrait, actParts, buildBrief, listWords };
 });

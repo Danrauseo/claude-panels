@@ -921,9 +921,9 @@ const root = path.resolve(__dirname, '../..');
   const made = await tab.evaluate(() => ({
     step: JOURNEY_STEPS[journey.step], folder: fake.madeFolder, chief: settings.chief, done: settings.journeyDone,
     harnesses: settings.harnesses.filter((h) => ['chief', 'board-pack'].includes(h.name)).map((h) => `${h.name}=${h.path}`).join(' '),
-    cwd: fake.started.cwd, first: fake.started.firstMessage, panel: journey.panel?.harnessName,
+    cwd: fake.started.cwd, first: fake.started.firstMessage, panel: journey.panel?.harnessName, background: journey.panel?.inBackground, onScreen: visiblePanels().includes(journey.panel),
   }));
-  say('Set it up makes the folder, adds the harnesses and opens the first terminal there', made.step === 'meet' && made.folder === '/Users/sam/chief' && made.chief === 'chief' && made.done === true && made.harnesses === 'chief=/Users/sam/chief board-pack=/Users/sam/work/board-pack' && made.cwd === '/Users/sam/chief' && made.panel === 'chief', JSON.stringify({ ...made, first: undefined }));
+  say('Set it up makes the folder, adds the harnesses and starts the setup in a background terminal there', made.step === 'meet' && made.folder === '/Users/sam/chief' && made.chief === 'chief' && made.done === true && made.harnesses === 'chief=/Users/sam/chief board-pack=/Users/sam/work/board-pack' && made.cwd === '/Users/sam/chief' && made.panel === 'chief' && made.background === true && made.onScreen === false, JSON.stringify({ ...made, first: undefined }));
   say("the terminal's first message carries the answers", ['for Sam', 'I run operations at a housing charity.', 'They are new to Claude Code', 'They want you to get on with the work', 'in full detail', 'Never do this without asking: email the board', 'What you can reach: Gmail and Trello', 'board-pack (/Users/sam/work/board-pack)', 'with the Gmail connector', '"What I will set up"', '- commitments.md:', 'Make files and folders only inside this folder'].every((t) => made.first.includes(t)), made.first.slice(0, 200));
   await tab.evaluate(() => (fake.activity[journey.panel.sessionId] = { working: true, line: 'You put the answer first.' }));
   await tab.waitForTimeout(3300);
@@ -946,9 +946,41 @@ const root = path.resolve(__dirname, '../..');
   say('the instructions then open as the next page', await tab.locator('#review-dialog[open]').count() === 1 && (await tab.locator('#review-dialog .review-title').innerText()) === 'Your chief of staff');
   await tab.locator('#review-dialog .btn.primary').click();
   const chiefAnswer = await chiefDraft;
-  await tab.evaluate(() => fake.app('jr', 'result', { from: journey.panel.number, result: { title: "Sam's chief of staff is set up", made: [{ name: 'CLAUDE.md', path: '/Users/sam/chief/CLAUDE.md' }, { name: 'journal', path: '/Users/sam/chief/journal' }] } }));
+  await tab.evaluate(() => {
+    window.setupPanel = journey.panel;
+    fake.app('jr', 'result', { from: journey.panel.number, result: { title: "Sam's chief of staff is set up", made: [{ name: 'CLAUDE.md', path: '/Users/sam/chief/CLAUDE.md' }, { name: 'journal', path: '/Users/sam/chief/journal' }] } });
+  });
   await tab.waitForTimeout(1500);
-  say('when it shows what it made, the journey gives way to the terminal', chiefAnswer.answer?.action === 'Create it' && await tab.locator('#journey').isHidden() && await tab.evaluate(() => journey === null && focused?.harnessName === 'chief' && focused.result?.made.length === 2 && document.getElementById('empty-journey').hidden), JSON.stringify(chiefAnswer));
+  const ready = await tab.evaluate(() => ({
+    step: journey && JOURNEY_STEPS[journey.step], title: document.querySelector('#journey-main h1').innerText, rows: [...document.querySelectorAll('#journey-main .journey-row')].map((r) => r.innerText.replace(/\n/g, ' | ')),
+    go: document.getElementById('journey-go').innerText.trim(), goPrimary: document.getElementById('journey-go').classList.contains('primary'),
+    edit: document.getElementById('journey-edit').innerText, editOpacity: Number(getComputedStyle(document.getElementById('journey-edit')).opacity), editPrimary: document.getElementById('journey-edit').classList.contains('primary'),
+    background: setupPanel.inBackground, onScreen: visiblePanels().includes(setupPanel), card: document.querySelector('.dock') ? document.querySelector('.dock').innerText : '',
+  }));
+  say('when the setup is finished the journey says so, and lists what was made', chiefAnswer.answer?.action === 'Create it' && ready.step === 'done' && ready.title === "Sam's chief of staff is ready" && ready.rows.join(' / ') === 'CLAUDE.md | ~/chief/CLAUDE.md / journal | ~/chief/journal', JSON.stringify(ready));
+  say('Get started is the main button, and Edit further is quiet beside it', ready.go.startsWith('Get started') && ready.goPrimary && ready.edit === 'Edit further' && !ready.editPrimary && ready.editOpacity > 0.4 && ready.editOpacity < 0.7, JSON.stringify([ready.go, ready.edit, ready.editOpacity]));
+  say('the setup session is not put on screen, and its result is not repeated as a card', ready.background === true && ready.onScreen === false && ready.card === '');
+  await tab.locator('#journey-main .journey-row', { hasText: 'CLAUDE.md' }).click();
+  say('a thing it made opens from the list', await tab.evaluate(() => fake.opened === '/Users/sam/chief/CLAUDE.md'));
+  await tab.locator('#journey-go').click();
+  await tab.waitForTimeout(600);
+  const started = await tab.evaluate(() => ({
+    journey: journey === null && journeyEl.hidden, focused: focused?.harnessName, focusedIsSetup: focused === setupPanel, setupBackground: setupPanel.inBackground,
+    cwd: fake.started.cwd, first: fake.started.firstMessage, hiddenOffer: document.getElementById('empty-journey').hidden,
+  }));
+  say('Get started opens a new terminal for the chief of staff, and leaves the setup session in the background', started.journey && started.focused === 'chief' && !started.focusedIsSetup && started.setupBackground === true && started.cwd === '/Users/sam/chief' && started.first.includes('has pressed Get started') && started.first.includes('needs_user') && started.hiddenOffer, JSON.stringify({ ...started, first: undefined }));
+  await tab.evaluate(() => {
+    window.chiefPanel = focused;
+    fake.writes.length = 0;
+    fake.app('jw', 'wait', { from: focused.number, wait: { need: 'Pick a first thing for me to do.', replies: ['Plan my day today', 'Plan this week'] } });
+  });
+  await tab.waitForTimeout(600);
+  const welcome = await tab.locator('.dock .ask-choices .btn').allInnerTexts();
+  say("the chief of staff's first question shows its replies as buttons", welcome.join('|') === 'Plan my day today|Plan this week|Reply|Dismiss', welcome.join('|'));
+  await tab.locator('.dock .ask-choices .btn.primary').click();
+  await tab.waitForTimeout(400);
+  say('choosing one sends it to that terminal, and later questions there go back to the usual rule', await tab.evaluate(() => fake.writes.some(([id, d]) => id === chiefPanel.ptyId && d === 'Plan my day today') && chiefPanel.welcome === false));
+
   await tab.evaluate(async () => {
     await saveSettings({ chief: '' });
     for (const p of [...panels]) closePanel(p, { confirmed: true });
@@ -956,12 +988,39 @@ const root = path.resolve(__dirname, '../..');
   });
   await tab.waitForTimeout(300);
   say('until a chief of staff is set up, the empty window offers the journey', await tab.locator('#empty-journey').isVisible());
+
+  // Someone who has not signed in to Claude Code is guided to do that before the first question.
+  await tab.evaluate(() => (fake.ready = { installed: true, signedIn: false }));
   await tab.locator('#empty-journey').click();
+  await tab.waitForTimeout(200);
+  await tab.locator('#journey-go').click();
+  await tab.waitForTimeout(300);
+  const notReady = await tab.evaluate(() => ({ title: document.querySelector('#journey-main h1').innerText, rows: [...document.querySelectorAll('#journey-main .journey-row')].map((r) => r.innerText.replace(/\n/g, ' | ')), card: document.getElementById('journey-card').hidden }));
+  say('Begin stops at Claude Code when it is not signed in, and says which part is missing', notReady.title === 'First, Claude Code' && notReady.rows[0].startsWith('Claude Code is installed') && notReady.rows[1].startsWith('You are not signed in') && notReady.rows[1].endsWith('Sign in'), JSON.stringify(notReady));
+  await tab.locator('#journey-go').click();
+  await tab.waitForTimeout(300);
+  say('it does not go on until Claude Code is signed in', (await jm.locator('.journey-error').innerText()) === 'Claude Code is not signed in yet.' && (await jm.locator('h1').innerText()) === 'First, Claude Code');
+  await jm.locator('.journey-row .btn', { hasText: 'Sign in' }).click();
+  await tab.waitForTimeout(400);
+  say("Sign in starts Claude Code's own sign-in, and the journey carries on when it is done", await tab.evaluate(() => fake.claudeSignIn === 1) && (await jm.locator('h1').innerText()) === 'Who is it working for?');
+  await jm.locator('.link-btn', { hasText: 'Back' }).click();
+  say('once it is signed in, that step does not show again', (await jm.locator('h1').innerText()) === 'Meet your chief of staff');
+  await tab.evaluate(async () => {
+    fake.ready = { installed: false, signedIn: false };
+    await checkReady();
+  });
+  await tab.locator('#journey-go').click();
+  await tab.waitForTimeout(300);
+  await jm.locator('.journey-row .btn', { hasText: 'Open the page' }).click();
+  say("when Claude Code is not on the Mac, the step opens Anthropic's page for installing it", (await jm.locator('.journey-row').first().innerText()).startsWith('Claude Code is not on this Mac') && await tab.evaluate(() => fake.opened === 'https://code.claude.com/docs/en/setup') && await jm.locator('.journey-row .btn', { hasText: 'Sign in' }).count() === 0);
+  await jm.locator('.link-btn', { hasText: 'Back' }).click();
   await tab.locator('#journey .link-btn', { hasText: 'Skip for now' }).click();
   say('Skip for now closes it', await tab.locator('#journey').isHidden());
 
-  // Claude Code asks in the terminal whether a new folder can be trusted. The journey steps aside for it.
+  // Claude Code asks in the terminal whether a new folder can be trusted. The setup terminal is in the
+  // background, so the journey opens it in the drawer and says what the question is.
   await tab.evaluate(async () => {
+    fake.ready = null;
     fake.folderIsNew = true;
     await openJourney();
     Object.assign(journey.a, { name: 'Sam', harness: 'chief2', folder: '/Users/sam/chief2', help: ['plan'] });
@@ -970,27 +1029,33 @@ const root = path.resolve(__dirname, '../..');
     await new Promise((r) => setTimeout(r, 300));
     scanApprovals();
   });
-  await tab.waitForTimeout(300);
-  const trust = await tab.evaluate(() => ({ hidden: journeyEl.hidden, alive: Boolean(journey?.panel), focused: focused?.harnessName, notice: document.querySelector('.opened-notice, .notice')?.innerText || document.body.innerText.match(/Claude Code is asking about the folder[^]*?carries on from there\./)?.[0] || '' }));
-  say('when Claude Code asks whether to trust the new folder, the journey shows the terminal and says what the question is', trust.hidden && trust.alive && trust.focused === 'chief2' && trust.notice.includes('It asks this once for each new folder.') && trust.notice.includes('Panels made ~/chief2 a moment ago, and it is empty.'), JSON.stringify(trust));
-  // The journey is still alive behind the terminal, so the page opens by itself, and afterwards the chief
-  // of staff's first question shows as a card with its replies, though its terminal is the one in use.
-  await tab.evaluate(() => fake.app('jd2', 'draft', { from: journey.panel.number, draft: { title: 'Your chief of staff', kind: 'document', text: '# Chief of staff', action: 'Create it' }, waitMs: 20000 }));
-  await tab.waitForTimeout(1500);
-  say('the page still opens by itself after the terminal has been shown', await tab.locator('#review-dialog[open] .review-title').count() === 1);
-  await tab.locator('#review-dialog .btn.primary').click();
-  await tab.waitForTimeout(1500);
-  await tab.evaluate(() => {
-    window.chiefPanel = focused;
-    fake.writes.length = 0;
-    fake.app('jw', 'wait', { from: focused.number, wait: { need: 'Pick a first thing for me to do.', replies: ['Plan my day today', 'Plan this week'] } });
-  });
-  await tab.waitForTimeout(1600);
-  const welcome = await tab.locator('.dock .ask-choices .btn').allInnerTexts();
-  say("the chief of staff's first question shows its replies as buttons", welcome.join('|') === 'Plan my day today|Plan this week|Reply|Dismiss' && await tab.evaluate(() => journey === null && focused === chiefPanel), welcome.join('|'));
-  await tab.locator('.dock .ask-choices .btn.primary').click();
   await tab.waitForTimeout(400);
-  say('choosing one sends it to that terminal, and later questions there go back to the usual rule', await tab.evaluate(() => fake.writes.some(([id, d]) => id === chiefPanel.ptyId && d === 'Plan my day today') && chiefPanel.welcome === false));
+  const trust = await tab.evaluate(() => ({ drawer: peeked === journey.panel && !document.getElementById('peek').hidden, journeyShown: !journeyEl.hidden, notice: document.body.innerText.match(/Claude Code is asking about the folder[^]*?carries on from there\./)?.[0] || '' }));
+  say('when Claude Code asks whether to trust the new folder, the journey opens that terminal in the drawer and says what the question is', trust.drawer && trust.journeyShown && trust.notice.includes('It asks this once for each new folder.') && trust.notice.includes('Panels made ~/chief2 a moment ago, and it is empty.'), JSON.stringify(trust));
+  // A setup that never shows a result still finishes, once a page has been approved and its terminal is still.
+  await tab.evaluate(() => fake.app('jd2', 'draft', { from: journey.panel.number, draft: { title: 'What I will set up', kind: 'document', text: '# What I will set up', action: 'Set it up' }, waitMs: 20000 }));
+  await tab.waitForTimeout(1500);
+  say('the plan still opens by itself while the drawer is open', await tab.locator('#review-dialog[open] .review-title').count() === 1);
+  await tab.locator('#review-dialog .btn.primary').click();
+  await tab.waitForTimeout(1200);
+  const waiting = await tab.evaluate(() => {
+    fake.activity[journey.panel.sessionId] = { working: false, line: 'Everything is saved.' };
+    return JOURNEY_STEPS[journey.step];
+  });
+  await tab.waitForTimeout(3200);
+  const still = await tab.evaluate(() => {
+    window.setup2 = journey.panel;
+    const p = journey.panel;
+    const why = { draft: drafts.filter((d) => d.panel === p).length, review: reviewDialog.open, prompt: Boolean(p.prompt), light: p.lightState, seen: journey.draftSeen, result: results.some((r) => r.panel === p) };
+    journey.stillSince = Date.now() - 60000;
+    scanApprovals();
+    return why;
+  });
+  await tab.waitForTimeout(300);
+  say('a setup that shows no result still ends once its terminal has been still for a while', waiting === 'meet' && await tab.evaluate(() => JOURNEY_STEPS[journey.step] === 'done' && peeked === null) && (await jm.locator('p').innerText()) === 'It is set up in ~/chief2.', JSON.stringify(still));
+  await tab.locator('#journey-edit').click();
+  await tab.waitForTimeout(400);
+  say('Edit further brings the setup session to the screen', await tab.evaluate(() => journey === null && journeyEl.hidden && setup2.inBackground === false && focused === setup2 && visiblePanels().includes(setup2)));
 
   console.log(problems.length ? problems.join('\n') : 'No errors in the window.');
   await browser.close();
