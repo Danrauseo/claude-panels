@@ -21,12 +21,13 @@
   const on = (key) => (fn) => (fake[key] = fn);
   window.panelsApi = {
     startTerminal: async (opts) => {
+      fake.started = opts; // what the last terminal was started with
       const id = nextPty++;
       return { id, sessionId: `s${opts.number}`, codeMode: false, repo: fake.repos.some((r) => opts.cwd.endsWith(r)) };
     },
     write: (id, data) => fake.writes.push([id, data]),
     resize: () => {},
-    kill: () => {},
+    kill: (id) => (fake.killed ||= []).push(id),
     onData: on('data'),
     onExit: on('exit'),
     getSettings: async () => ({ ...settings }),

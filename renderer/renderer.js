@@ -494,7 +494,16 @@ function addPanel(wantedNumber, { quiet = false, inBackground = false } = {}) {
     toggleBackground(panel);
   });
   fillBtn.classList.add('fill-btn');
-  actions.append(panel.bgBtn, fillBtn, closeBtn);
+  // Restart stops Claude here and resumes the same conversation, so new settings and connectors load.
+  const restartBtn = el('button', 'head-btn restart-btn');
+  restartBtn.title = 'Restart Claude here. The conversation, this number and its jobs are kept.';
+  restartBtn.setAttribute('aria-label', 'Restart Claude in this terminal');
+  restartBtn.innerHTML = ICON.restart;
+  restartBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    restartPanel(panel);
+  });
+  actions.append(restartBtn, panel.bgBtn, fillBtn, closeBtn);
   panel.head.append(actions);
   panel.body = el('div', 'panel-body');
   panel.el.append(panel.head, panel.body);
@@ -534,6 +543,44 @@ function addPanel(wantedNumber, { quiet = false, inBackground = false } = {}) {
   if (inBackground) setBackground(panel, true);
   if (!quiet) setFocus(panel);
   return panel;
+}
+
+// Restarts Claude in a terminal and resumes the same conversation. Only the process changes. The panel
+// stays, so the terminal keeps its number, its place on screen, its name, its jobs, the terminals it
+// opened and the terminal that opened it. It is the way to make Claude Code read its settings and
+// connectors again, for example after adding an MCP server, without ending a job as closing does.
+async function restartPanel(panel, { confirmed = false } = {}) {
+  if (!panel?.cwd || panel.launching || panel.restarting) return;
+  if (!confirmed && panel.running && panel.lightState === 'working') {
+    const yes = await askConfirm({
+      title: `Restart terminal ${panel.number}?`,
+      text: 'Claude is working in it. Restarting stops what it is doing now. The conversation is kept, and it resumes from there.',
+      ok: 'Restart',
+    });
+    if (!yes || !panels.includes(panel)) return;
+  }
+  panel.restarting = true;
+  try {
+    // A conversation that has been saved is resumed. One with no message yet simply starts again.
+    const saved = Boolean(panel.sessionId) && (await api.listSessions()).some((s) => s.id === panel.sessionId);
+    if (!panels.includes(panel)) return;
+    // What was waiting on the old process has nobody to answer to now.
+    for (const d of drafts.filter((x) => x.panel === panel)) dropDraft(d);
+    for (let i = waits.length - 1; i >= 0; i--) if (waits[i].panel === panel) waits.splice(i, 1);
+    if (panel.ptyId !== null) {
+      api.kill(panel.ptyId);
+      byPtyId.delete(panel.ptyId);
+    }
+    panel.term?.dispose();
+    panel.resizeObserver?.disconnect();
+    Object.assign(panel, { ptyId: null, term: null, running: false, prompt: null, unsent: false });
+    const { cwd, title, harnessName, name, sessionId } = panel;
+    await launch(panel, cwd, { resumeId: saved ? sessionId : null, title, harnessName, name });
+    if (panel.ptyId === null) showNotice('Could not restart it', `Claude did not start again in terminal ${panel.number}. Close it and resume the conversation from ⌘K.`, 12000);
+    scanApprovals();
+  } finally {
+    panel.restarting = false;
+  }
 }
 
 function closePanel(panel, { confirmed = false } = {}) {
@@ -772,6 +819,7 @@ function actionEntries(words) {
     ["Copy Claude's last reply", '⌘⇧C', copyLastReply],
     ['Choose a folder for a new terminal', '⌘O', browseShortcut],
     ['Close this terminal', '⌘W', () => closePanel(focused)],
+    ['Restart Claude in this terminal', '', () => restartPanel(focused)],
     ['Settings', '⌘,', () => openSettings()],
     ['Scheduled tasks', '', () => openTasks()],
     ['Keyboard shortcuts', '⌘/', toggleShortcuts],
@@ -1057,7 +1105,7 @@ api.onExit((id) => {
   panel.running = false;
   panel.head.querySelector('.status').textContent = 'ended';
   drawMark(panel);
-  panel.term.write('\r\n\x1b[2m[This session has ended. Press ⌘W to close the panel.]\x1b[0m\r\n');
+  panel.term.write('\r\n\x1b[2m[This session has ended. Press ⌘W to close the panel, or restart it from its top bar.]\x1b[0m\r\n');
 });
 
 // ---------- Mouse drags for Claude Code ----------
@@ -1274,6 +1322,7 @@ function showPanel(panel) {
 // Icons drawn from code. They are from Lucide, the same set as the icons in index.html.
 const ICON = {
   eye: '<svg class="lu lu-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" /><circle cx="12" cy="12" r="3" /></svg>',
+  restart: '<svg class="lu lu-rotate-cw" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></svg>',
   fill: '<svg class="lu lu-maximize-2" viewBox="0 0 24 24"><path d="M15 3h6v6" /><path d="m21 3-7 7" /><path d="m3 21 7-7" /><path d="M9 21H3v-6" /></svg>',
   close: '<svg class="lu lu-x" viewBox="0 0 24 24"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>',
   toBackground: '<svg class="lu lu-minus" viewBox="0 0 24 24"><path d="M5 12h14" /></svg>',

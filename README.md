@@ -151,6 +151,7 @@ Most icons never move. An icon moves when its button changes the layout of the w
 - **Fill the window.** The two arrows move apart.
 - **Move to the background.** The button is a bar, like the minimise button on a window. The bar drops and shrinks.
 - **What needs you.** A sheet rises out of the tray.
+- **Restart.** The arrow turns a quarter of the way round.
 - **Scheduled tasks.** The calendar fades, the clock grows to fill the icon, and its long hand goes once round.
 
 A button that switches something on and off draws the current state, and holding the mouse over it shows what a press will give. An icon that is already plain, such as the gear for Settings or the cross that closes a terminal, stays still. The icons only move for the mouse, because keyboard shortcuts are used many times a day. Each movement takes 160 milliseconds, apart from the plus, which moves in two steps, and the clock's hands, which take longer so that they can be seen turning, and people who have asked their Mac for less movement see no movement.
@@ -259,6 +260,14 @@ Claude in one terminal can open a new terminal when part of its work belongs in 
 Claude can also open terminals and wait for all of them. It opens each one with `wait` set to true, and then calls `wait_for_report` with their numbers. Each new session hands in its report with the `report_back` tool instead of sending a message, and `wait_for_report` returns all the reports together when every terminal has finished. It also returns if a terminal ends or closes without reporting, or after 30 minutes (Claude can ask for up to two hours), and Claude can call it again to keep waiting. While it waits, a terminal that needs you still shows its approval card, and its row in the Sessions list says **Reported back** once it has handed in its report. In Code Mode, Claude can open the terminals and wait for them from one piece of code.
 
 By default the new session runs in the background, so it does not take a panel. It appears in the Sessions list on the left of the window, under the job it was opened for. Claude can ask for a normal panel instead, when you will want to watch the new session or type into it. A panel opened this way does not change what you are looking at, and a small notice at the top right says which terminal opened it. The new terminal's key on the notice is a button that goes to it.
+
+### Restarting a terminal
+
+Every terminal has a **Restart** button in its top bar, and ⌘K has **Restart Claude in this terminal**. It stops Claude there and resumes the same conversation. Use it when Claude Code needs to read its settings again, for example after you add an MCP server or a plugin.
+
+The terminal itself stays, so nothing that depends on it is lost. It keeps its number, its place on screen, its name, its jobs, the terminals it opened and the terminal that opened it. Closing a terminal is different: closing the owner of a job ends that job.
+
+If Claude is working in the terminal, Restart asks first, because it stops what Claude is doing at that moment. A draft or a question that was waiting on the old process goes away, since nothing is left to answer it. A terminal with no saved conversation yet simply starts again.
 
 ## Background sessions
 

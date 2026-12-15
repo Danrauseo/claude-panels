@@ -372,6 +372,9 @@ code { font-family: var(--mono); font-size: 12px; color: var(--text); }
   .rail-btn:hover .lu-calendar-clock > :is(.face, .hands) { transform: translate(-5px, -5px) scale(1.8); stroke-width: 0.9; }
   .rail-btn:hover .lu-calendar-clock .minute { transform: rotate(360deg); transition-duration: 700ms; }
   .rail-btn:hover .lu-calendar-clock .hour { transform: rotate(30deg); transition-duration: 700ms; }
+  /* Restart: the arrow turns a quarter of the way round, as the terminal is about to go round again. */
+  :is(button, .head-btn) > .lu-rotate-cw { transition: transform var(--slow) var(--ease); }
+  :is(button, .head-btn):hover > .lu-rotate-cw { transform: rotate(90deg); }
   /* Fill the window, and read a request in a larger window: the two arrows move apart. */
   :is(button, .head-btn):hover > .lu-maximize-2 > :nth-child(-n + 2) { transform: translate(1.5px, -1.5px); }
   :is(button, .head-btn):hover > .lu-maximize-2 > :nth-child(n + 3) { transform: translate(-1.5px, 1.5px); }
