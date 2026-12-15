@@ -84,11 +84,7 @@
     // The first-run journey. fake.reach is what Claude Code is said to have, and each action is recorded.
     // fake.ready says whether Claude Code is installed and signed in. Signing in makes it so.
     journeyReady: async () => fake.ready || { installed: true, signedIn: true },
-    journeyClaudeSignIn: async () => {
-      fake.claudeSignIn = (fake.claudeSignIn || 0) + 1;
-      if (fake.ready && fake.signInWorks !== false) fake.ready = { installed: true, signedIn: true };
-      return { ok: true };
-    },
+    journeySetupFolder: async () => `${home}/Library/Application Support/Claude Panels/claude-code-setup`,
     journeyReach: async () => fake.reach || { connectors: [], apps: [], error: null },
     journeyFolder: async (dir) => (fake.madeFolder = dir.replace(/^~/, home)),
     journeySignIn: async (name) => {

@@ -2385,7 +2385,7 @@ function saveWorkspace() {
 
 function currentWorkspace() {
   return panels
-    .filter((p) => p.cwd && p.ptyId !== null)
+    .filter((p) => p.cwd && p.ptyId !== null && !p.setupOnly)
     .map((p) => ({
       number: p.number,
       name: p.name,
@@ -3313,6 +3313,7 @@ function scanApprovals() {
   }
   sweepWaits();
   sweepFinds();
+  sweepClaudeSetup();
   sweepJourney();
   for (const p of panels) {
     // A terminal that is showing you a draft, or has stopped to wait for you, needs you too, though its
@@ -5791,14 +5792,17 @@ async function checkReady() {
 // When the app cannot tell, it does not stand in the way.
 const claudeReady = () => !journey.ready || (journey.ready.installed && journey.ready.signedIn !== false);
 
-function closeJourney() {
+function closeJourney({ unfinished = false } = {}) {
   if (!journey) return;
+  // The terminal that set Claude Code up was only for that, so it goes with the journey.
+  const scratch = journey.setupPanel;
   // The setup session stays in the background. It comes to the screen only if the user asks for it.
   journey = null;
   journeyEl.hidden = true;
   document.querySelectorAll('.pick-menu').forEach((m) => m.remove());
+  if (scratch && panels.includes(scratch) && scratch.inBackground) closePanel(scratch, { confirmed: true });
   // The button in the empty window follows the saved setting, so it is drawn once that is saved.
-  if (!settings.journeyDone) saveSettings({ journeyDone: true }).then(updateJourneyButton);
+  if (!settings.journeyDone && !unfinished) saveSettings({ journeyDone: true }).then(updateJourneyButton);
   updateJourneyButton();
   drawDock();
   setFocus(focused);
@@ -5951,12 +5955,23 @@ function drawJourney() {
     };
     const install = button('Open the page', () => api.openFile(CLAUDE_CODE_PAGE));
     const signIn = button('Sign in', claudeSignIn, 'signin');
+    const setting = Boolean(journey.setupPanel);
     add(
       rows(
         r.installed ? row('Claude Code is installed', '', { on: true }) : row('Claude Code is not on this Mac', "Install it from Anthropic's page, then check again.", { right: install }),
-        r.signedIn ? row('You are signed in', '', { on: true }) : row('You are not signed in', r.installed ? 'Sign in opens the page in your browser, and you sign in there.' : 'You can sign in once Claude Code is installed.', { right: r.installed ? signIn : el('span', 'tick') })
+        r.signedIn
+          ? row('You are signed in', '', { on: true })
+          : row('You are not signed in', !r.installed ? 'You can sign in once Claude Code is installed.' : setting ? 'Claude Code is asking a few things first. Answer them below.' : 'Claude Code asks a few things and then opens a page in your browser, where you sign in.', {
+              right: !r.installed ? el('span', 'tick') : setting ? stateMark('working') : signIn,
+            })
       )
     );
+    // Claude Code's own first-run screens, one at a time, in place of its terminal.
+    if (setting) {
+      const block = setupBlock(journey.setupPanel, { show: showSetupTerminal });
+      block.id = 'journey-setup';
+      add(block);
+    }
     main[1] = async () => {
       journey.busy = 'check';
       drawJourney();
@@ -6250,12 +6265,15 @@ function sweepJourney() {
   const p = journey.panel;
   if (!panels.includes(p)) return closeJourney();
   if (journeyStep() !== 'meet') return;
-  const before = JSON.stringify([journey.trust, journey.stopped, journeyStage()]);
+  const before = JSON.stringify([journey.trust, journey.stopped, journeyStage(), setupSig()]);
+  watchSetup(p);
   // Claude Code asks once whether a new folder can be trusted. The journey asks it here, in its own window,
   // and sends the keys for whichever answer the user chooses. The answer is theirs.
   const rows = screenText(p).split('\n');
   const asking = rows.some((r) => /one you trust\?|I trust this folder/i.test(r));
   journey.trust = asking ? PanelsJourney.trustKeys(rows) || 'unreadable' : null;
+  // The trust question has wording of its own, so it is not also shown as a plain list.
+  if (journey.trust) journey.screen = null;
   // A terminal that has left Claude cannot finish the setup, so say so and offer the way to it.
   journey.stopped = !p.running;
   const line = p.activity?.line;
@@ -6274,7 +6292,7 @@ function sweepJourney() {
     openReview('d' + draft.id);
   }
   journey.reading = Boolean(draft);
-  if (before !== JSON.stringify([journey.trust, journey.stopped, journeyStage()])) drawJourneyStages();
+  if (before !== JSON.stringify([journey.trust, journey.stopped, journeyStage(), setupSig()])) drawJourneyStages();
   if (draft) return;
   const busy = reviewDialog.open || p.prompt || p.lightState === 'working';
   if (busy || !journey.draftSeen) journey.stillSince = 0;
@@ -6306,7 +6324,11 @@ function drawJourneyStages() {
       stage.append(i < at ? el('span', 'tick', '✓') : i === at && !journey.stopped ? stateMark('working') : el('span', 'dot'), el('span', null, label));
       if (i !== at) return stage;
       if (journey.trust) stage.append(trustQuestion(p));
-      else if (journey.stopped) stage.append(stoppedNote(p));
+      else if (journey.screen) {
+        const block = setupBlock(p, { show: editFurther, redraw: drawJourneyStages });
+        block.style.gridColumn = '2';
+        stage.append(block);
+      } else if (journey.stopped) stage.append(stoppedNote(p));
       else {
         const said = el('div', 'journey-said');
         const lines = at === 1 ? ['The plan is open for you to read.'] : journey.feed.length ? journey.feed : ['Starting its first session.'];
@@ -6333,11 +6355,13 @@ function trustQuestion(p) {
     buttons.append(show);
   } else {
     const answer = (label, keys, primary) => {
-      const b = el('button', 'btn' + (primary ? ' primary' : ''), label);
+      const b = el('button', 'btn' + (primary ? ' primary' : ''));
       b.type = 'button';
+      if (journey.sent?.label === label) b.append(stateMark('working'));
+      b.append(label);
+      b.disabled = Boolean(journey.sent);
       b.addEventListener('click', () => {
-        api.write(p.ptyId, keys);
-        journey.trust = null;
+        sendSetup(p, keys, label);
         drawJourneyStages();
       });
       return b;
@@ -6392,22 +6416,217 @@ function editFurther() {
   if (panel && panels.includes(panel)) setBackground(panel, false, { focus: true });
 }
 
-// Starts Claude Code's own sign-in and then looks again.
+// ---------- Claude Code's own setup, shown in the journey ----------
+
+// A new Claude Code asks a few things in its terminal before its first session. The journey keeps that
+// terminal out of sight, reads each screen, and shows it here. A click sends the keys that choose that
+// answer, and the answer shows the working mark until the terminal's screen has changed, because the two
+// are a moment apart. A screen it does not recognise is shown in its own words, with plain ways to answer
+// it, so the terminal still stays out of sight.
+const SETUP_SENT_MS = 8000; // how long an answer waits for the terminal before it can be chosen again
+
+// Reads the terminal's screen into journey.screen. Returns what the screen is, including the kinds the
+// journey answers or ignores by itself.
+// Whether Claude has begun a session in this terminal, which means its own setup is behind it.
+const sessionStarted = (p) => Boolean(p.activity && (p.activity.working || p.activity.line || (p.activity.tools || []).length));
+
+function watchSetup(p) {
+  const screen = sessionStarted(p) ? null : PanelsJourney.readSetupScreen(screenText(p).split('\n'));
+  const id = screen?.id || '';
+  if (id !== journey.screenId) {
+    journey.screenId = id;
+    journey.screenSince = Date.now();
+    journey.sent = null;
+  }
+  if (journey.sent && Date.now() - journey.sent.at > SETUP_SENT_MS) journey.sent = null;
+  // The theme only changes text colours inside the terminal, so Claude Code's own default is accepted.
+  if (screen?.kind === 'theme' && journey.themed !== id) {
+    journey.themed = id;
+    api.write(p.ptyId, screen.keys);
+  }
+  journey.screen = screen && screen.kind !== 'session' && screen.kind !== 'theme' ? screen : null;
+  return screen;
+}
+const setupSig = () => JSON.stringify([journey.screen?.id, journey.screen?.kind, journey.screen?.status, journey.sent?.label, Boolean(journey.setupPanel)]);
+
+// Sends the keys for an answer, and remembers which one, so it can show the working mark.
+function sendSetup(p, keys, label) {
+  api.write(p.ptyId, keys);
+  journey.sent = { label, at: Date.now() };
+}
+
+// One of Claude Code's screens, drawn in the journey's own styles. `show` opens the terminal itself, for
+// a screen that cannot be read.
+function setupBlock(p, { show, redraw = drawJourney } = {}) {
+  const box = el('div', 'journey-ask');
+  const screen = journey.screen;
+  const sent = journey.sent;
+  const waiting = (text) => {
+    const line = el('div', 'waiting');
+    line.append(stateMark('working'), text);
+    return line;
+  };
+  const act = (label, keys, primary) => {
+    const b = el('button', 'btn' + (primary ? ' primary' : ''));
+    b.type = 'button';
+    if (sent?.label === label) b.append(stateMark('working'));
+    b.append(label);
+    b.disabled = Boolean(sent);
+    b.addEventListener('click', () => {
+      sendSetup(p, keys, label);
+      redraw();
+    });
+    return b;
+  };
+  if (!screen) {
+    box.append(waiting('Claude Code is getting ready.'));
+  } else if (screen.kind === 'choice') {
+    box.append(`Claude Code asks: ${screen.title}`);
+    if (screen.note) box.append(el('small', null, screen.note));
+    const list = el('div', 'journey-rows');
+    for (const o of screen.options) {
+      const r = el('button', 'journey-row' + (sent?.label === o.label ? ' sent' : ''));
+      r.type = 'button';
+      r.disabled = Boolean(sent);
+      const text = el('span');
+      text.append(o.label);
+      if (o.detail) text.append(el('small', null, o.detail));
+      r.append(text, sent?.label === o.label ? stateMark('working') : el('span', 'tick'));
+      r.addEventListener('click', () => {
+        sendSetup(p, o.keys, o.label);
+        redraw();
+      });
+      list.append(r);
+    }
+    box.append(list);
+  } else if (screen.kind === 'info') {
+    box.append(screen.title);
+    if (screen.text) box.append(el('pre', null, screen.text));
+    const buttons = el('div', 'reminder-buttons');
+    buttons.append(act('Continue', screen.keys, true));
+    box.append(buttons);
+  } else if (screen.kind === 'browser') {
+    box.append(waiting('Sign in on the page that opened in your browser. This carries on when you have finished.'));
+    if (screen.code) {
+      // Claude Code also takes a code from that page, for when the browser cannot hand it back by itself.
+      const row = el('div', 'code');
+      const code = el('input');
+      code.type = 'text';
+      code.placeholder = 'If the page gives you a code, paste it here';
+      code.spellcheck = false;
+      const send = el('button', 'btn', 'Send');
+      send.type = 'button';
+      const go = () => code.value.trim() && (sendSetup(p, code.value.trim() + '\r', 'code'), redraw());
+      send.addEventListener('click', go);
+      code.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        e.stopPropagation();
+        go();
+      });
+      row.append(code, send);
+      box.append(row);
+    }
+  } else if (!screen.asking) {
+    // It is only busy, so its last line is shown as what it is doing.
+    box.append(waiting(screen.status || 'Claude Code is getting ready.'));
+  } else {
+    // A question the journey does not know. It is shown in Claude Code's own words, with plain answers.
+    box.append('Claude Code asks:');
+    box.append(el('pre', null, screen.text));
+    const buttons = el('div', 'reminder-buttons');
+    if (screen.yesNo) buttons.append(act('Yes', 'y', true), act('No', 'n', false));
+    else buttons.append(act('Continue', '\r', true), act('Cancel', '\x1b', false));
+    box.append(buttons);
+    // Some questions want words, such as a code or a name.
+    const row = el('div', 'code');
+    const reply = el('input');
+    reply.type = 'text';
+    reply.placeholder = 'Or type an answer';
+    reply.spellcheck = false;
+    reply.disabled = Boolean(sent);
+    const send = el('button', 'btn', 'Send');
+    send.type = 'button';
+    send.disabled = Boolean(sent);
+    const go = () => reply.value.trim() && (sendSetup(p, reply.value.trim() + '\r', 'typed'), redraw());
+    send.addEventListener('click', go);
+    reply.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      e.stopPropagation();
+      go();
+    });
+    row.append(reply, send);
+    box.append(row);
+    // The terminal itself is the last resort, kept small.
+    const last = el('button', 'link-btn', 'Show its terminal');
+    last.type = 'button';
+    last.style.cssText = 'display: block; margin-top: 8px; font-size: 12px;';
+    last.addEventListener('click', show);
+    box.append(last);
+  }
+  return box;
+}
+
+// Sign in: Claude Code's first-run setup, in a hidden terminal in a folder of the app's own.
 async function claudeSignIn() {
   journey.busy = 'signin';
   journey.error = '';
   drawJourney();
   try {
-    await api.journeyClaudeSignIn();
-  } catch {
-    // Looking again says whether it worked.
+    const dir = await api.journeySetupFolder();
+    const panel = addPanel(undefined, { quiet: true, inBackground: true });
+    panel.setupOnly = true; // not one of the user's terminals, so it is not kept to resume later
+    await launch(panel, dir, { title: 'Setting up Claude Code' });
+    if (panel.ptyId === null) {
+      closePanel(panel, { confirmed: true });
+      throw new Error('Panels could not start Claude Code.');
+    }
+    Object.assign(journey, { setupPanel: panel, screen: null, screenId: '', sent: null, screenSince: Date.now() });
+  } catch (err) {
+    journey.error = plainError(err);
   }
+  journey.busy = '';
+  drawJourney();
+}
+
+// Runs once a second while Claude Code is being set up from the first step.
+function sweepClaudeSetup() {
+  const p = journey?.setupPanel;
+  if (!p) return;
+  if (!panels.includes(p) || !p.running) {
+    journey.setupPanel = null;
+    journey.error = 'Claude Code closed before it was signed in.';
+    return drawJourney();
+  }
+  const before = setupSig();
+  const screen = watchSetup(p);
+  // Its setup is over when it reaches its own prompt, or asks about trusting the folder it started in.
+  // That folder is the app's own and is only used for this, so the question is left unanswered.
+  if (screen?.kind === 'session' || sessionStarted(p) || PanelsJourney.trustKeys(screenText(p).split('\n'))) return finishClaudeSetup();
+  if (before !== setupSig()) drawJourney();
+}
+
+async function finishClaudeSetup() {
+  const p = journey.setupPanel;
+  journey.setupPanel = null;
+  journey.screen = null;
+  closePanel(p, { confirmed: true });
   await checkReady();
   if (!journey) return;
-  journey.busy = '';
   if (claudeReady()) return journeyGo(journey.step + 1);
-  journey.error = 'Claude Code is still not signed in. If the browser did not finish it, open a terminal with ⌘N, sign in there, and then check again.';
+  journey.error = 'Claude Code is still not signed in.';
   drawJourney();
+}
+
+// The way out when a screen cannot be read: the terminal itself, with a note on how to come back.
+function showSetupTerminal() {
+  const p = journey.setupPanel;
+  journey.setupPanel = null;
+  closeJourney({ unfinished: true });
+  if (!p || !panels.includes(p)) return;
+  setBackground(p, false, { focus: true });
+  showNotice("Finish Claude Code's setup in this terminal", 'When it is signed in, choose Set up a chief of staff from ⌘K to carry on.', 60000);
 }
 
 // The text on a terminal's screen, even if it has been scrolled up.
@@ -6415,7 +6634,13 @@ function screenText(p) {
   if (!p.term) return '';
   const b = p.term.buffer.active;
   const rows = [];
-  for (let y = 0; y < p.term.rows; y++) rows.push(b.getLine(b.baseY + y)?.translateToString(true) ?? '');
+  for (let y = 0; y < p.term.rows; y++) {
+    const line = b.getLine(b.baseY + y);
+    const text = line?.translateToString(true) ?? '';
+    // A line the terminal wrapped is one line, so a narrow terminal reads the same as a wide one.
+    if (line?.isWrapped && rows.length) rows[rows.length - 1] += text;
+    else rows.push(text);
+  }
   return rows.join('\n');
 }
 

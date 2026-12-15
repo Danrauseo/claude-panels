@@ -102,6 +102,8 @@ function saveSettings() {
 }
 
 function rememberRecent(dir) {
+  // The app's own folders, such as the one Claude Code is signed in from, are not places the user works.
+  if (dir.startsWith(app.getPath('userData'))) return;
   settings.recentLocations = [dir, ...settings.recentLocations.filter((d) => d !== dir)].slice(0, 10);
   saveSettings();
 }
@@ -621,10 +623,12 @@ function claudeCommand(args, { cwd = os.homedir(), timeoutMs = 60000 } = {}) {
 // nothing after it works without both.
 ipcMain.handle('journey:ready', async () => parseAuth(await claudeCommand(['auth', 'status', '--json'], { timeoutMs: 30000 })));
 
-// Starts Claude Code's own sign-in, which opens the page in the browser. The user signs in there.
-ipcMain.handle('journey:claude-signin', async () => {
-  const run = await claudeCommand(['auth', 'login'], { timeoutMs: 300000 });
-  return { ok: run.code === 0 && !run.timedOut };
+// An empty folder of the app's own, for the hidden terminal in which a new Claude Code is set up and
+// signed in. Claude Code's first-run setup only happens in a terminal, and it needs a folder to start in.
+ipcMain.handle('journey:setup-folder', () => {
+  const dir = path.join(app.getPath('userData'), 'claude-code-setup');
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
 });
 
 // The connectors Claude Code has, and the apps on this Mac.

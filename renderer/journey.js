@@ -253,6 +253,92 @@
     return lines.join('\n');
   }
 
+  // Reads one of Claude Code's own setup screens from the rows on a terminal's screen. A new Claude Code
+  // asks a few things in the terminal before its first session: a theme, how to sign in, a sign-in in the
+  // browser, some notes to read, and whether to trust the folder. The journey keeps that terminal out of
+  // sight and shows each screen in its own window, so this turns a screen into something it can draw.
+  //
+  // It returns null when the screen is empty, or one of:
+  //   { kind: 'theme', id, keys }            the theme picker, which the journey answers with the default
+  //   { kind: 'choice', id, title, note, options: [{ label, detail, keys }] }
+  //   { kind: 'info', id, title, text, keys }  something to read, then Enter
+  //   { kind: 'browser', id, code }          a sign-in is open in the browser, and a code may be pasted
+  //   { kind: 'unknown', id, asking, yesNo, text, status }  not one of the above. Its own words are still
+  //       shown, so the terminal stays out of sight. `asking` is true when it looks like a question, and
+  //       `yesNo` when that question takes y or n. `status` is its last line, for a screen that is only busy.
+  // `id` changes when the screen does, so the journey can tell that a click has taken effect.
+  function readSetupScreen(rows) {
+    const lines = rows.map((r) => String(r || '').replace(/\s+$/, ''));
+    // Lines of drawing, such as the welcome picture and rules, say nothing.
+    const drawing = (l) => /^[\s.*·░▒▓█▄▀╌─━═│┃╭╮╰╯]*$/.test(l) || /[░▒▓█]{2}/.test(l);
+    const text = lines.filter((l) => l.trim() && !drawing(l)).map((l) => l.trim());
+    if (!text.length) return null;
+    const all = text.join('\n');
+    const id = all.replace(/\d+/g, '0').slice(0, 400);
+    const plain = (l) => l.replace(/^[❯>]\s*/, '').replace(/^✔\s*/, '').replace(/^\d+\.\s*/, '').trim();
+
+    if (/Choose the text style/i.test(all)) return { kind: 'theme', id, keys: '\r' };
+
+    // A list with a cursor on one line: the lines around the cursor, down to a blank line, a rule or a hint.
+    // Once its setup is over, Claude Code shows its own prompt inside a box drawn with rules.
+    const box = lines.findIndex((l, i) => /^\s*[❯>](\s|$)/.test(l) && i > 0 && /─{10,}/.test(lines[i - 1]));
+    if (box >= 0) return { kind: 'session', id };
+    const at = lines.findIndex((l) => /^\s*[❯>]\s+\S/.test(l));
+    if (at >= 0) {
+      const stop = (l) => !l.trim() || drawing(l) || /enter to (confirm|select)|esc to cancel|to change this later/i.test(l);
+      let first = at;
+      let last = at;
+      while (first > 0 && !stop(lines[first - 1]) && /^\s{2,}\S|^\s*[❯>]/.test(lines[first - 1]) && /^\s*([❯>]\s*)?(\d+\.|✔|[A-Z])/.test(lines[first - 1]) && isOption(lines[first - 1])) first--;
+      while (last < lines.length - 1 && !stop(lines[last + 1]) && isOption(lines[last + 1])) last++;
+      if (last > first) {
+        const move = (to) => (to > at ? '\x1b[B'.repeat(to - at) : '\x1b[A'.repeat(at - to)) + '\r';
+        const options = [];
+        for (let i = first; i <= last; i++) {
+          const [label, ...rest] = plain(lines[i].trim()).split(' · ');
+          options.push({ label: label.trim(), detail: rest.join(' · ').trim(), keys: move(i) });
+        }
+        // What it asks is the text just above the list. The line nearest the list is the question.
+        const above = [];
+        for (let i = first - 1; i >= 0 && above.length < 4; i--) {
+          if (!lines[i].trim() || drawing(lines[i])) {
+            if (above.length) break;
+            continue;
+          }
+          if (!/^Welcome to Claude Code/i.test(lines[i].trim())) above.unshift(lines[i].trim());
+        }
+        const title = (above.pop() || 'Claude Code is asking').replace(/:$/, '');
+        return { kind: 'choice', id, title, note: above.join(' '), options };
+      }
+    }
+
+    // A sign-in that carries on in the browser. Claude Code also takes a code pasted from that page.
+    if (/paste code here|opening (your )?browser|sign in (with|to) your browser|browser didn.t open|claude\.ai\/oauth|console\.anthropic\.com\/oauth/i.test(all)) {
+      return { kind: 'browser', id, code: /paste code here/i.test(all) };
+    }
+
+    // Something to read, which Enter carries on from.
+    if (/press\s+enter|enter to continue/i.test(all)) {
+      const body = text.map((l) => l.replace(/[\s.…]*(press\s+enter|enter to continue).*$/i, '').trim()).filter((l) => l && !/^Welcome to Claude Code/i.test(l));
+      return { kind: 'info', id, title: (body[0] || 'Claude Code').replace(/:$/, ''), text: body.slice(1).join('\n'), keys: '\r' };
+    }
+
+    const yesNo = /\(y\/n\)|\[y\/n\]/i.test(all);
+    const hints = /^(enter to (confirm|select)|esc to cancel)|·\s*esc to cancel$/i;
+    return {
+      kind: 'unknown',
+      id,
+      asking: yesNo || /enter to confirm|esc to cancel|\?\s*$/im.test(all),
+      yesNo,
+      text: text.filter((l) => !hints.test(l) && !/^Welcome to Claude Code/i.test(l)).slice(-12).join('\n'),
+      status: text[text.length - 1],
+    };
+
+    // An option is a short indented line, not a sentence of explanation.
+    function isOption(l) {
+      return /^\s+\S/.test(l) && l.trim().length <= 90 && !/[.:]$/.test(l.trim());
+    }
+  }
+
   // The first message for the terminal that Get started opens. It is a new session, so it starts with the
   // instructions that the setup session wrote, which that session itself never ran under.
   function firstHello(j) {
@@ -260,5 +346,5 @@
     return `Claude Panels has just finished setting you up as ${name}'s chief of staff, and ${name} has pressed Get started. Read today's note in your journal if there is one. Then welcome them in two or three sentences that say what you know about their work. Finish by calling the panels needs_user tool with three replies, each a first thing you could do for them now, drawn from what your instructions say they need.`;
   }
 
-  return { firstHello, trustKeys, HELP, SERVICES, SKILL, CONFIDENCE, WRITES_TO, WRITES_FOR, blank, neededKinds, reachRows, otherConnected, knownFolders, layout, portrait, actParts, buildBrief, listWords };
+  return { firstHello, trustKeys, readSetupScreen, HELP, SERVICES, SKILL, CONFIDENCE, WRITES_TO, WRITES_FOR, blank, neededKinds, reachRows, otherConnected, knownFolders, layout, portrait, actParts, buildBrief, listWords };
 });

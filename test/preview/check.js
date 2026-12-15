@@ -1019,9 +1019,53 @@ const root = path.resolve(__dirname, '../..');
   await tab.locator('#journey-go').click();
   await tab.waitForTimeout(300);
   say('it does not go on until Claude Code is signed in', (await jm.locator('.journey-error').innerText()) === 'Claude Code is not signed in yet.' && (await jm.locator('h1').innerText()) === 'First, Claude Code');
+  // Sign in runs Claude Code's own first-run setup in a hidden terminal, and shows each of its screens here.
+  // The stand-in gives a new terminal the session id of an earlier one, so what that one did is cleared.
+  await tab.evaluate(() => (fake.activity = {}));
   await jm.locator('.journey-row .btn', { hasText: 'Sign in' }).click();
-  await tab.waitForTimeout(400);
-  say("Sign in starts Claude Code's own sign-in, and the journey carries on when it is done", await tab.evaluate(() => fake.claudeSignIn === 1) && (await jm.locator('h1').innerText()) === 'Who is it working for?');
+  await tab.waitForTimeout(500);
+  const screenIs = (text) => tab.evaluate(async (text) => {
+    fake.writes.length = 0;
+    journey.setupPanel.term.write('\x1b[2J\x1b[H' + text.replace(/\n/g, '\r\n'));
+    await new Promise((r) => setTimeout(r, 1400));
+  }, text);
+  const setupText = () => tab.evaluate(() => document.getElementById('journey-setup')?.innerText.replace(/\n+/g, ' | ') || '');
+  const sentKeys = () => tab.evaluate(() => fake.writes.filter(([id]) => id === journey.setupPanel?.ptyId).map(([, d]) => d));
+  const hidden = await tab.evaluate(() => ({ background: journey.setupPanel.inBackground, cwd: journey.setupPanel.cwd, onScreen: visiblePanels().includes(journey.setupPanel), kept: currentWorkspace().some((w) => w.cwd === journey.setupPanel.cwd), text: document.getElementById('journey-setup').innerText }));
+  say("Sign in starts Claude Code in a hidden terminal, in a folder of the app's own", hidden.background && !hidden.onScreen && hidden.cwd.endsWith('/Claude Panels/claude-code-setup') && !hidden.kept && hidden.text === 'Claude Code is getting ready.', JSON.stringify(hidden));
+  await screenIs(" Let's get started.\n Choose the text style that looks best with your terminal\n To change this later, run /theme\n > Auto (match terminal)\n     Dark mode\n     Light mode\n");
+  say("it accepts Claude Code's default theme without asking", (await sentKeys()).join('|') === '\r' && (await setupText()) === 'Claude Code is getting ready.', JSON.stringify(await sentKeys()));
+  await screenIs(' Claude Code can be used with your Claude subscription or billed based on API usage.\n Select login method:\n > 1. Claude account with subscription · Individual, Team, or Enterprise\n   2. Anthropic Console account · API usage billing\n   3. 3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex AI\n');
+  say("Claude Code's question about how to sign in shows as rows in the journey", (await setupText()) === 'Claude Code asks: Select login method | Claude Code can be used with your Claude subscription or billed based on API usage. | Claude account with subscription | Individual, Team, or Enterprise | Anthropic Console account | API usage billing | 3rd-party platform | Bedrock, Microsoft Foundry, Google Vertex AI', await setupText());
+  await tab.locator('#journey-setup .journey-row', { hasText: 'Anthropic Console account' }).click();
+  await tab.waitForTimeout(200);
+  const afterClick = await tab.evaluate(() => ({ spinner: document.querySelectorAll('#journey-setup .journey-row.sent .mark.working').length, sentRow: document.querySelector('#journey-setup .journey-row.sent')?.firstChild.firstChild.textContent, disabled: [...document.querySelectorAll('#journey-setup .journey-row')].every((r) => r.disabled) }));
+  say('choosing an answer sends the keys that choose it, and shows a spinner on it until the terminal has taken it', (await sentKeys()).join('|') === '\x1b[B\r' && afterClick.spinner === 1 && afterClick.sentRow === 'Anthropic Console account' && afterClick.disabled, JSON.stringify(afterClick));
+  await screenIs(' Opening browser to sign in...\n Paste code here if prompted >');
+  say('while the sign-in is in the browser, the journey says so and takes a pasted code', (await setupText()).startsWith('Sign in on the page that opened in your browser.') && await tab.locator('#journey-setup .code input').count() === 1 && await tab.locator('#journey-setup .mark.working').count() === 1);
+  await tab.locator('#journey-setup .code input').fill('abc-123');
+  await tab.locator('#journey-setup .code .btn').click();
+  say('a pasted code is sent to the terminal', (await sentKeys()).join('|') === 'abc-123\r');
+  await screenIs(' Security notes:\n 1. Claude can make mistakes\n You should always review its responses.\n Press Enter to continue');
+  say('something Claude Code wants read is shown as text with Continue', (await setupText()) === 'Security notes | 1. Claude can make mistakes | You should always review its responses. | Continue', await setupText());
+  await tab.locator('#journey-setup .btn', { hasText: 'Continue' }).click();
+  await tab.waitForTimeout(200);
+  say('Continue sends Enter and shows a spinner', (await sentKeys()).join('|') === '\r' && await tab.locator('#journey-setup .btn .mark.working').count() === 1 && await tab.locator('#journey-setup .btn').isDisabled());
+  await screenIs(' Loading your account');
+  say('a screen that is only busy shows what Claude Code says it is doing, with a spinner', (await setupText()) === 'Loading your account' && await tab.locator('#journey-setup .waiting .mark.working').count() === 1, await setupText());
+  await screenIs(' Detected a custom API key in your environment\n Do you want to use this API key?\n enter to confirm · esc to cancel');
+  say("a question the journey does not know is shown in Claude Code's own words, with ways to answer it here", (await setupText()) === 'Claude Code asks: | Detected a custom API key in your environment | Do you want to use this API key? | Continue | Cancel | Send | Show its terminal' && await tab.locator('#journey-setup .code input').count() === 1 && await tab.evaluate(() => !visiblePanels().includes(journey.setupPanel)), await setupText());
+  await tab.locator('#journey-setup .code input').fill('no thanks');
+  await tab.locator('#journey-setup .code .btn').click();
+  say('a typed answer is sent to the hidden terminal', (await sentKeys()).join('|') === 'no thanks\r');
+  await screenIs(' Replace the saved login? (y/n)');
+  await tab.locator('#journey-setup .btn', { hasText: 'Yes' }).click();
+  say('a yes or no question gets Yes and No', (await sentKeys()).join('|') === 'y' && (await setupText()).startsWith('Claude Code asks: | Replace the saved login? (y/n) | Yes | No'), await setupText());
+  // Its setup is over when it asks about trusting the folder it started in. That question is left alone.
+  await tab.evaluate(() => (fake.ready = { installed: true, signedIn: true }));
+  await screenIs(' Quick safety check: Is this a project you created or one you trust?\n > No, exit\n   Yes, I trust this folder\n');
+  await tab.waitForTimeout(600);
+  say("when Claude Code's setup is over, its terminal is closed unanswered and the journey carries on", await tab.evaluate(() => journey.setupPanel === null && fake.writes.length === 0 && !panels.some((p) => p.setupOnly)) && (await jm.locator('h1').innerText()) === 'Who is it working for?');
   await jm.locator('.link-btn', { hasText: 'Back' }).click();
   say('once it is signed in, that step does not show again', (await jm.locator('h1').innerText()) === 'Meet your chief of staff');
   await tab.evaluate(async () => {
