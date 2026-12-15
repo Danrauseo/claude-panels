@@ -5808,9 +5808,6 @@ async function loadReach() {
   if (!journey) return;
   journey.reach = reach;
   journey.busy = '';
-  // Learn how they write from what is already connected, unless they have chosen otherwise.
-  const kinds = reachRowsNow().filter((r) => r.state === 'connected').map((r) => r.kind);
-  if (!journey.a.style) journey.a.style = kinds.includes('mail') ? 'mail' : kinds.includes('chat') ? 'chat' : null;
   drawJourney();
 }
 
@@ -5890,7 +5887,7 @@ function drawJourney() {
   if (step === 'begin') {
     add(
       el('h1', null, 'Meet your chief of staff'),
-      el('p', null, 'Panels works best with one harness that knows your work and hands it out to the rest. This sets one up around you. It takes about five minutes, and you read what it writes before anything is saved.')
+      el('p', null, 'Panels works best with one harness that knows your work and hands it out to the rest. This sets one up around you. It takes about five minutes, and you see what it will make before it makes anything.')
     );
     main[0] = 'Begin';
   } else if (step === 'you') {
@@ -5994,6 +5991,7 @@ function drawJourney() {
     if (mail) styles.push(row(`From the mail you sent, in ${mail.name}`, 'It reads about 40 messages from the last 30 days.', { on: a.style === 'mail', click: choose(() => (a.style = 'mail')) }));
     if (chat) styles.push(row(`From your messages in ${chat.name}`, 'It reads about 40 messages from the last 30 days.', { on: a.style === 'chat', click: choose(() => (a.style = 'chat')) }));
     styles.push(row('From writing I paste here', '', { on: a.style === 'paste', click: choose(() => (a.style = 'paste')) }));
+    // Reading someone's messages is theirs to choose, so nothing here is chosen for them.
     styles.push(row('Not now', 'It will write like Claude until it has learnt how you write.', { on: !a.style, click: choose(() => (a.style = null)) }));
     add(rows(...styles));
     if (a.style === 'paste') {
@@ -6023,10 +6021,10 @@ function drawJourney() {
       say.append(b);
     }
     add(say, field('input', a.never, 'Anything it should never do without asking', (v) => (a.never = v)));
-    add(el('div', 'journey-note', `Write it creates ${tildePath(a.folder)} and opens its first terminal there. Claude then writes its instructions, and you read them before they are saved.`));
-    main = ['Write it', startChief];
+    add(el('div', 'journey-note', `Set it up creates ${tildePath(a.folder)} and opens its first terminal there. Claude then shows you every file and folder it will make, and makes none of them before you approve.`));
+    main = ['Set it up', startChief];
   } else if (step === 'meet') {
-    add(el('h1', null, 'Getting to know you'), el('p', null, 'It is reading and writing now, in its own terminal. When its instructions are ready, they open here as a page for you to read.'));
+    add(el('h1', null, 'Getting to know you'), el('p', null, 'It is reading now, in its own terminal. When it knows what to set up, the plan opens here as a page. It makes nothing before you approve that page.'));
     const feed = el('div', 'journey-feed');
     feed.id = 'journey-feed';
     add(feed);
@@ -6166,11 +6164,13 @@ function sweepJourney() {
     journey.feed = journey.feed.slice(-4);
     drawJourneyFeed();
   }
+  // Each page it shows opens by itself: first what it will set up, then what it has written. The journey
+  // ends when the setup is finished, which is when its result or its first question arrives.
   const draft = drafts.find((d) => d.panel === p);
-  if (draft && !journey.draftSeen) {
+  if (draft && journey.draftSeen !== draft.id) {
     journey.draftSeen = draft.id;
     openReview('d' + draft.id);
-  } else if (journey.draftSeen && !draft && !reviewDialog.open) {
+  } else if (!draft && !reviewDialog.open && (results.some((r) => r.panel === p) || waits.some((w) => w.panel === p))) {
     closeJourney();
   }
 }
