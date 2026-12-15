@@ -230,12 +230,25 @@ Claude in any terminal can set up work for later. You ask in plain words, and Cl
 
 **A check** is for finding out when something happens or changes, such as the checks on a pull request finishing, a file appearing or a page going down. Claude writes a shell command, and the app runs that command on a timer, from once a minute to once a day. No model is called while there is nothing to tell, so a check costs no tokens until it finds something.
 
-A check finds something when its command prints a line that it did not print the time before. Claude is told to write the command so that it prints one short line for each thing worth telling, and nothing otherwise. When it finds something, a card shows the new lines. Open a terminal starts a new background terminal that gets the saved task and only those new lines, 30 at most, so a noisy command cannot fill a session with output.
+A check finds something when its command prints a line that it did not print the time before. Claude is told to write the command so that it prints one short line for each thing worth telling, and nothing otherwise. Only the new lines are passed on, 30 at most, so a noisy command cannot fill a session with output.
 
-- **Opening without asking.** The card that asks you to save a check has a box called "Open the terminal without asking me first". With it ticked, the terminal opens as soon as the check finds something. It keeps to the limits on how many terminals Claude may open, and while the terminal from its last find is still open, the next find waits as a card.
-- **Stopping at the first find.** A check for a single event, such as a build finishing, ends when its card is answered. Other checks carry on until you delete them.
-- **A command that fails.** After three failed runs in a row, a card shows the reason and the check stops until you answer. Edit the check opens the Scheduled tasks window, and Try again runs the same command again.
-- **Read the command before you save.** The app runs it by itself on your Mac, in the harness's folder, with your own shell. Claude is told to write commands that only read, but the app cannot enforce that, so the card shows the whole command.
+**Saving a check.** The card that asks you to save one reads as a sentence, such as "Every 10 minutes, looks for a failed check on pull request 12. When it finds something, it tells ⌘2 and stops." The underlined words are choices, and clicking one opens a small menu.
+
+- **How often it looks**, from every minute to every day.
+- **Where a find goes.** It can go back to the terminal that set the check up, so that conversation carries on with what it already knows. Or it can go to a new terminal in the harness, which suits a check that runs for days.
+- **Whether it stops** at the first find or keeps looking.
+
+Under the sentence is the command. Click it to read all of it. **Try it** runs the command once and says what it printed, and it only runs when you press it. **Ask me first** decides whether a find waits for you. With it off, a find is passed on as soon as it is found.
+
+**When a check finds something.** If the terminal that set it up is open, the find is that terminal's, and it shows in What needs you with its new lines. The first button is the place the check was set up to use, and the other place is one click away. If that terminal is closed, the find shows as a card of its own, which can resume that session in a new background terminal or open a fresh one.
+
+A find that may go ahead without asking is typed into its terminal as soon as that terminal is idle. The app does not type into a terminal that is working, is showing a question, or holds something you have typed and not sent. Until then the find waits in What needs you. A check that opens new terminals by itself keeps to the limits on how many terminals Claude may open, and while the terminal from its last find is still open, the next find waits as a card.
+
+**Seeing what is being watched.** The Sessions list has a Watching group with one row for each check that is still looking. The row shows when it last looked and its last twelve runs as dots: grey for nothing new, amber for a find and pink for a failure. The eye is green while the command is running. Clicking the row opens Scheduled tasks, where the same sentence can be changed and each choice is saved as you make it.
+
+**A command that fails.** After three failed runs in a row, a card shows the reason and the check stops until you answer. Edit the check opens the Scheduled tasks window, and Try again runs the same command again.
+
+**Read the command before you save.** The app runs it by itself on your Mac, in the harness's folder, with your own shell. Claude is told to write commands that only read, but the app cannot enforce that.
 
 Checks run only while Claude Panels is open. A check keeps its place across a restart, and it does not report the same line again.
 

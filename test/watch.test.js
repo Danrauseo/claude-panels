@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { cleanCheck, describeCheck, outputLines, readRun, foundText, runCommand } = require('../lib/watch');
+const { cleanCheck, describeCheck, everyWords, outputLines, readRun, foundText, runCommand } = require('../lib/watch');
 const { createTaskStore } = require('../lib/tasks');
 
 const place = { harness: 'manage', folder: '/tmp' };
@@ -22,7 +22,11 @@ test('a check needs a command and a whole number of minutes from 1 to a day', ()
   assert.throws(() => cleanCheck({ every: 5 }), /command/);
   assert.throws(() => cleanCheck({ command: 'ls', every: 0 }), /1 to 1440/);
   assert.throws(() => cleanCheck({ command: 'ls', every: 2.5 }), /whole number/);
-  assert.deepEqual(cleanCheck({ command: ' ls ', every: 5, start: 'yes' }), { command: 'ls', every: 5, start: false, once: false });
+  assert.deepEqual(cleanCheck({ command: ' ls ', every: 5, start: 'yes' }), { command: 'ls', every: 5, looksFor: '', tell: false, start: false, once: false });
+  // What it looks for is kept as words that finish "looks for ...".
+  assert.equal(cleanCheck({ command: 'ls', every: 5, looksFor: ' Looks for a failed  check on pull request 12. ', tell: true }).looksFor, 'a failed check on pull request 12');
+  assert.equal(cleanCheck({ command: 'ls', every: 5, tell: true }).tell, true);
+  assert.equal(everyWords(1440), 'day');
   assert.equal(describeCheck({ every: 1 }), 'Checks every minute');
   assert.equal(describeCheck({ every: 120, once: true }), 'Checks every 2 hours, and stops when it finds something');
 });
@@ -124,6 +128,7 @@ test('three failed runs in a row tell the user, and a good run in between starts
   assert.equal(step(bad), null);
   const told = step(bad);
   assert.equal(told.pending.failing, 'gh: not logged in');
+  assert.equal(told.runs, 'bb.bbb', 'each run leaves a mark for the row of dots');
   // Try again clears the card and the count, and the check carries on.
   const after = store.resolve(t.id, 'skip');
   assert.equal(after.status, 'active');
@@ -142,11 +147,15 @@ test('a failed run does not forget the lines from the last good run', () => {
   assert.equal(store.checked(t.id, ok('lint FAILURE\n')), null);
 });
 
-test('editing a check runs it again straight away, and a new command starts with nothing known', () => {
+test('a new timer or command runs a check again straight away, and a new command starts with nothing known', () => {
   const { clock, store, add } = setup();
   const t = add();
   store.checked(t.id, ok('a\n'));
   store.resolve(t.id, 'skip');
+  // Changing only what happens at a find leaves the timer alone.
+  const same = store.update(t.id, { title: 'Renamed', prompt: 'p', check: { command: 'gh pr checks 12', every: 10, tell: true, start: true } }, place);
+  assert.equal(same.check.tell, true);
+  assert.equal(store.dueChecks().length, 0);
   store.update(t.id, { title: 'Renamed', prompt: 'p', check: { command: 'gh pr checks 12', every: 30, start: true } }, place);
   assert.equal(store.dueChecks().length, 1);
   assert.equal(store.checked(t.id, ok('a\n')), null, 'the same command keeps what it knew');
@@ -154,6 +163,17 @@ test('editing a check runs it again straight away, and a new command starts with
   clock.t += 1000;
   assert.equal(store.checked(t.id, ok('a\n')).pending.found, 'a');
   assert.throws(() => store.update(t.id, { title: 'x', prompt: 'p', check: { command: '', every: 5 } }, place), /command/);
+});
+
+test('the marks for the dots keep the last twelve runs', () => {
+  const { clock, store, add } = setup();
+  const t = add();
+  for (let i = 0; i < 15; i++) {
+    clock.t += 10 * 60000;
+    store.checked(t.id, ok(''));
+  }
+  clock.t += 10 * 60000;
+  assert.equal(store.checked(t.id, ok('x\n')).runs, '...........h');
 });
 
 test('scheduled tasks still work beside checks', () => {

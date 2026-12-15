@@ -344,15 +344,16 @@ const TOOLS = [
       'its output in the command itself, with grep or jq for example. Only the new lines are passed on, 30 at ' +
       'most. The command must only read. It runs unattended, so it must never change, send or delete anything, ' +
       'and it must finish within 30 seconds. Run it yourself first to see that it works and what it prints now, ' +
-      'because the first run counts every line as new. When the check finds something, the app shows the user a ' +
-      'card with the new lines, and if they accept, it opens a new terminal in the harness or folder with your ' +
-      'prompt and those lines. Set start_by_itself only if the user asked for the terminal to open without ' +
-      'waiting for them. Before you call this, ask the user with the AskUserQuestion tool for anything they have ' +
+      'because the first run counts every line as new. When the check finds something, the new lines and your ' +
+      'prompt go to one of two places. With tell_this_terminal they come back to you in this conversation, which ' +
+      'suits a single event that you will carry on from, such as a build finishing. Without it they go to a new ' +
+      'terminal in the harness or folder, which suits a check that keeps going. The user is asked first each time, ' +
+      'unless go_ahead is set, so set go_ahead only if the user asked not to be asked. Before you call this, ask the user with the AskUserQuestion tool for anything they have ' +
       'not told you: what to look for, where a terminal should open (call list_harnesses to offer choices), how ' +
       'often to check and what the new session should do. The app shows the user the command, and saves the ' +
       'check only if they press Save. Call list_scheduled_tasks first so you do not make the same check twice. ' +
       'The user edits or deletes checks in the Scheduled tasks window of Claude Panels, and you cannot. The ' +
-      'prompt and the new lines are all the new session will get, so write the prompt as a complete task.',
+      'prompt and the new lines are all a new session will get, so write the prompt as a complete task.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -363,14 +364,19 @@ const TOOLS = [
             'The shell command. It prints a line for each thing worth telling and nothing otherwise, for example: ' +
             'gh pr checks 12 --json name,state -q \'.[] | select(.state=="FAILURE") | .name\'',
         },
+        looks_for: {
+          type: 'string',
+          description: 'What the command looks for, in plain words that finish the sentence "Looks for ...", such as "a failed check on pull request 12". The user reads this in place of the command.',
+        },
         every_minutes: { type: 'number', description: 'How often to run the command, in whole minutes from 1 to 1440. Choose the longest gap that still serves the user.' },
-        prompt: { type: 'string', description: 'What the new session should do when the check finds something. The new lines are added below it.' },
+        prompt: { type: 'string', description: 'What to do when the check finds something. It is passed on with the new lines.' },
         harness: { type: 'string', description: 'The name of a saved harness from list_harnesses. The command runs in its folder.' },
         folder: { type: 'string', description: 'A folder path, if the check does not belong to a saved harness.' },
-        start_by_itself: { type: 'boolean', description: 'true opens the terminal as soon as the check finds something. The default shows a card and waits for the user.' },
+        tell_this_terminal: { type: 'boolean', description: 'true sends a find back to this terminal. The default opens a new terminal for it.' },
+        go_ahead: { type: 'boolean', description: 'true passes a find on as soon as it is found. The default shows the user a card and waits for them.' },
         stop_after_first: { type: 'boolean', description: 'true ends the check the first time it finds something, for a single event such as a build finishing.' },
       },
-      required: ['title', 'command', 'every_minutes', 'prompt'],
+      required: ['title', 'command', 'looks_for', 'every_minutes', 'prompt'],
     },
   },
   {
@@ -659,12 +665,12 @@ async function scheduleTask(args) {
 }
 
 async function scheduleCheck(args) {
-  const check = { command: args.command, every: args.every_minutes, start: args.start_by_itself === true, once: args.stop_after_first === true };
+  const check = { command: args.command, every: args.every_minutes, looksFor: args.looks_for, tell: args.tell_this_terminal === true, start: args.go_ahead === true, once: args.stop_after_first === true };
   // The app waits for the user to press Save or Don't save, so this can take a few minutes.
   const t = await askApp('/schedule', { from: SELF, title: args.title, prompt: args.prompt, harness: args.harness, folder: args.folder, check }, 290000);
-  const then = t.check.start
-    ? 'When the command prints something new, the app opens a terminal with your prompt and the new lines.'
-    : 'When the command prints something new, the app shows them a card, and a terminal opens only if they accept.';
+  // The user may have changed these on the card, so say how the check was saved.
+  const where = t.check.tell ? 'the new lines and your prompt come back to this terminal' : 'a new terminal gets your prompt and the new lines';
+  const then = t.check.start ? `When the command prints something new, ${where}.` : `When the command prints something new, the app asks the user, and if they accept, ${where}.`;
   return `The user saved the check "${t.title}". ${t.scheduleText}, in ${t.harness || t.folder}. ${then} The first run is happening now. They can edit or delete it in the Scheduled tasks window of Claude Panels.`;
 }
 
