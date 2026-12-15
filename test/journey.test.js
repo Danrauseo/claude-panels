@@ -69,6 +69,23 @@ test('the folders already used with Claude are listed newest first, without the 
   ]);
 });
 
+test('harnesses they already have are listed before other folders, even with no session yet', () => {
+  const list = J.knownFolders([{ cwd: '/a', updated: 5 }, { cwd: '/b', updated: 9 }], { own: '/chief', harnesses: [{ name: 'cli', path: '/c' }, { name: 'a', path: '/a' }, { name: 'chief', path: '/chief' }] });
+  assert.deepEqual(list.map((f) => `${f.path}:${f.harness || ''}:${f.sessions}`), ['/a:a:1', '/c:cli:0', '/b::1']);
+});
+
+test("the keys for Claude Code's trust question follow where its cursor is", () => {
+  // The screen as Claude Code showed it on 15 December 2026, with No first and chosen.
+  const shown = [' Accessing workspace:', ' /Users/sam/manage', ' Quick safety check: Is this a project you created or one you trust?', ' ❯ No, exit', '   Yes, I trust this folder', ' enter to confirm · esc to cancel'];
+  assert.deepEqual(J.trustKeys(shown), { yes: '\x1b[B\r', no: '\r' });
+  // If a later version puts Yes first, or numbers the answers, the keys still land on the right one.
+  assert.deepEqual(J.trustKeys([' ❯ 1. Yes, I trust this folder', '   2. No, exit']), { yes: '\r', no: '\x1b[B\r' });
+  assert.deepEqual(J.trustKeys(['   Yes, I trust this folder', ' ❯ No, exit']), { yes: '\x1b[A\r', no: '\r' });
+  // No cursor, or no question, means the app sends nothing.
+  assert.equal(J.trustKeys(['   Yes, I trust this folder', '   No, exit']), null);
+  assert.equal(J.trustKeys(['❯ Tell me what to do']), null);
+});
+
 test('the portrait says what is missing until it is filled in', () => {
   const j = J.blank();
   const start = Object.fromEntries(J.portrait(j).map(([k, v, blank]) => [k, { v, blank }]));

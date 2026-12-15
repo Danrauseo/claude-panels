@@ -110,10 +110,10 @@ Before the first question, Panels checks that Claude Code is on this Mac and sig
 2. **What it should help with.** You choose as many kinds of work as you like.
 3. **How you work with Claude.** How much you have used Claude Code, and how you feel about handing work over, are two separate questions. The first sets how much it explains. The second sets how often it checks with you.
 4. **What it can reach.** Panels asks Claude Code which connectors you have, and looks at the names of the apps in your Applications folder. It lists only the services that serve the work you chose. One that needs a sign-in has a **Sign in** button, which opens the page in your browser. An app that is on the Mac and not connected has a **Connect** button when Anthropic's own plugin list has a plugin for it, and the plugin is added to this harness only.
-5. **Let it look around.** You choose which of the folders you already use with Claude it should know about, and how it should learn the way you write: from mail or chat that is connected, from writing you paste, or not yet. Nothing here is chosen for you.
+5. **Let it look around.** You choose which of the folders you already use with Claude it should know about, and how it should learn the way you write: from mail or chat that is connected, from writing you paste, or not yet. Harnesses you already have start ticked. How it learns your writing is never chosen for you.
 6. **How it should act.** One sentence made from your answers, with underlined words you can change.
 
-**Set it up** creates the folder, adds it and the folders you chose as harnesses, and starts the setup in a background terminal. The journey stays on screen and shows what Claude says as it reads what you allowed. **Watch it work** opens that terminal in the drawer if you want to see it.
+**Set it up** creates the folder, adds it and the folders you chose as harnesses, and starts the setup in a background terminal. The journey stays on screen and shows the setup as three stages: getting to know your work, showing you what it will set up, and setting it up. The stage in progress shows the last things Claude said. No terminal is shown while the setup is going well.
 
 **What it sets up.** A chief of staff is more than one file of instructions. What it makes follows the work you chose, and all of it is inside its own folder.
 
@@ -127,7 +127,13 @@ It is told to add no hooks, to change no permission or connector settings, and t
 
 **How you approve it.** Before it makes anything, a page titled "What I will set up" lists every file and folder with a line on what each is for. You can approve it or say what to change, and the page comes back. Your answer about handing work over then decides how much more you see. If you like to see each step, each file opens as its own page. If you want the decisions that matter, you see the plan and its instructions. If you want it to get on with it, you see the plan only. **When it is ready.** The journey ends on a screen that lists everything it made, and you can open any of it from there. **Get started** opens a new terminal for your chief of staff. It is a new session, so it starts under the instructions that were just written, and it opens with a short welcome and three first things to try, each as a button. The setup session stays in the background. **Edit further**, the quiet button beside it, brings that session to the screen if you want to change what it made.
 
-Claude Code asks once whether a new folder can be trusted, and it asks in the terminal. When that happens the journey opens that terminal in the drawer and says what the question is. The answer is yours.
+Claude Code asks once whether a new folder can be trusted, and it asks in the terminal. The journey asks that question in its own window, says what trusting a folder allows, and sends your answer to the terminal. Trusting is the highlighted answer only for a folder that Panels has just made, which is empty.
+
+**If you already have harnesses.** The journey opens by itself only for someone with no harnesses and nothing to resume. Everyone else finds it in ⌘K, and in the empty window until they have used or skipped it.
+
+- If one of your harnesses already does this job, choose **I already have one** on the first screen and pick it. Panels remembers which it is. Nothing in that harness is read or changed.
+- If you have harnesses and no chief of staff, the journey sets one up beside them. Your harnesses are listed first on the folders step and start ticked, because they are what a chief of staff hands work to.
+- If you point the journey at a folder that already has instructions, Claude is told to read them first, and the plan page says what it would keep and what it would change.
 
 What the journey cannot do: it cannot sign in for you, it only knows a short list of well-known services, and it cannot see services you use in a browser. Reading your mail or chat to learn how you write is part of the first session, so it uses your Claude plan and the messages go to Claude as they would in any session.
 
