@@ -150,6 +150,41 @@ test('other setup screens are read by their shape, since they could not be seen 
   }
 });
 
+// These four are as Claude Code 2.1.347 showed them during a real sign-in on 15 December 2026.
+test('the real screens of a sign-in are each read for what they are', () => {
+  const pick = ({ id, ...rest }) => rest;
+  assert.deepEqual(pick(J.readSetupScreen(['Welcome to Claude Code v2.1.347', ' ✢ Opening browser to sign in…', ' esc to go back'])), { kind: 'browser', code: false });
+  assert.deepEqual(pick(J.readSetupScreen(['Welcome to Claude Code v2.1.347', " Browser didn't open? Use the URL below to sign in (c to copy)", 'https://claude.ai/oauth/authorize?code=true&client_id=x', ' Paste code here if prompted', ' >', ' esc to go back'])), { kind: 'browser', code: true });
+  const finishing = J.readSetupScreen(['Welcome to Claude Code v2.1.347', ' ✳ Finishing sign-in…']);
+  assert.equal(finishing.kind, 'unknown');
+  assert.equal(finishing.asking, false);
+  assert.equal(finishing.status, 'Finishing sign-in…', 'the turning mark in front is left out, so the line does not flicker');
+  assert.deepEqual(pick(J.readSetupScreen(['Welcome to Claude Code v2.1.347', ' Logged in as sam@example.org', ' ✔ Login successful. Press Enter to continue'])), { kind: 'info', title: 'Logged in as sam@example.org', text: '✔ Login successful', keys: '\r' });
+  const notes = J.readSetupScreen(['Welcome to Claude Code v2.1.347', ' Security notes:', ' 1. Claude can make mistakes.', "    You're responsible for Claude's actions and should always", '    review them, especially when running code.', ' 2. Due to prompt injection risks, only use it with code you trust', '    Learn more: https://code.claude.com/docs/en/security', ' Press Enter to continue']);
+  assert.equal(notes.kind, 'info');
+  assert.equal(notes.title, 'Security notes');
+  assert.ok(notes.text.startsWith('1. Claude can make mistakes.') && notes.text.includes('only use it with code you trust'));
+});
+
+test("Claude Code's offer of its fullscreen display is recognised, with the keys for each answer", () => {
+  // It appeared under the first message while Claude was already working on it.
+  const offer = ['  first piece of work in a new terminal, so offer nothing more here.', '──────────────────────────────────────────────────────────────', '  Try the new fullscreen renderer?', '  · Flicker-free output: no more flashing during long responses', '  · Mouse support: click to move your cursor or expand results', '  · Selected text auto-copies to your clipboard', '  ❯ 1. Yes, try it', '    2. Not now', '  enter to confirm · esc to cancel', '· Contemplating…'];
+  const screen = J.readSetupScreen(offer);
+  assert.equal(screen.kind, 'display');
+  assert.equal(screen.yes, '\r');
+  assert.equal(screen.no, '\x1b[B\r');
+  assert.equal(J.looksBusy(offer), true, 'Claude was in the middle of a turn');
+  assert.equal(J.looksBusy(['────────────────────────────', '❯ ', '────────────────────────────', '  ⏵⏵ auto mode on (shift+tab to cycle)']), false);
+});
+
+test('a question with points under it takes the question as its title, not the last point', () => {
+  const screen = J.readSetupScreen(['  Share how you use it?', '  · It helps improve the product', '  · You can change this later', '  ❯ 1. Share', '    2. Do not share', '  enter to confirm · esc to cancel']);
+  assert.equal(screen.kind, 'choice');
+  assert.equal(screen.title, 'Share how you use it?');
+  assert.equal(screen.note, 'It helps improve the product You can change this later');
+  assert.deepEqual(screen.options.map((o) => o.label), ['Share', 'Do not share']);
+});
+
 test('a screen it does not recognise is still given in its own words, so the terminal can stay hidden', () => {
   assert.equal(J.readSetupScreen(['', '   ', '░░░░░░']), null);
   const busy = J.readSetupScreen([' Welcome to Claude Code', ' Loading your settings']);

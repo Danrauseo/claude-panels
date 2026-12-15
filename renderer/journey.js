@@ -289,6 +289,8 @@
   //
   // It returns null when the screen is empty, or one of:
   //   { kind: 'theme', id, keys }            the theme picker, which the journey answers with the default
+  //   { kind: 'display', id, yes, no }       the offer of the fullscreen display, which the journey answers
+  //       from the app's own setting for it
   //   { kind: 'choice', id, title, note, options: [{ label, detail, keys }] }
   //   { kind: 'info', id, title, text, keys }  something to read, then Enter
   //   { kind: 'browser', id, code }          a sign-in is open in the browser, and a code may be pasted
@@ -326,17 +328,27 @@
           const [label, ...rest] = plain(lines[i].trim()).split(' · ');
           options.push({ label: label.trim(), detail: rest.join(' · ').trim(), keys: move(i) });
         }
-        // What it asks is the text just above the list. The line nearest the list is the question.
+        // What it asks is the text just above the list. Points under the question, each starting with a
+        // dot, are the note. The question is the nearest line that is not one of those points.
         const above = [];
-        for (let i = first - 1; i >= 0 && above.length < 4; i--) {
+        for (let i = first - 1; i >= 0 && above.length < 6; i--) {
           if (!lines[i].trim() || drawing(lines[i])) {
             if (above.length) break;
             continue;
           }
           if (!/^Welcome to Claude Code/i.test(lines[i].trim())) above.unshift(lines[i].trim());
         }
-        const title = (above.pop() || 'Claude Code is asking').replace(/:$/, '');
-        return { kind: 'choice', id, title, note: above.join(' '), options };
+        const point = (l) => /^[·•*-]\s+/.test(l);
+        const points = above.filter(point).map((l) => l.replace(/^[·•*-]\s+/, ''));
+        const rest = above.filter((l) => !point(l));
+        const title = (rest.pop() || points.shift() || 'Claude Code is asking').replace(/:$/, '');
+        // Claude Code offers its fullscreen display once. Which display Panels uses is the app's own setting.
+        if (/fullscreen renderer/i.test(title)) {
+          const yes = options.find((o) => /^yes/i.test(o.label));
+          const no = options.find((o) => /^(no|not now)/i.test(o.label));
+          if (yes && no) return { kind: 'display', id, yes: yes.keys, no: no.keys };
+        }
+        return { kind: 'choice', id, title, note: [...rest, ...points].join(' '), options };
       }
     }
 
@@ -359,13 +371,19 @@
       asking: yesNo || /enter to confirm|esc to cancel|\?\s*$/im.test(all),
       yesNo,
       text: text.filter((l) => !hints.test(l) && !/^Welcome to Claude Code/i.test(l)).slice(-12).join('\n'),
-      status: text[text.length - 1],
+      status: text[text.length - 1].replace(/^[·✢✳✶✻✽*∷]\s*/, ''),
     };
 
     // An option is a short indented line, not a sentence of explanation.
     function isOption(l) {
       return /^\s+\S/.test(l) && l.trim().length <= 90 && !/[.:]$/.test(l.trim());
     }
+  }
+
+  // Whether Claude is in the middle of a turn, judged from the terminal's screen alone: Claude Code shows a
+  // line such as "· Contemplating…" and says that Esc interrupts.
+  function looksBusy(rows) {
+    return rows.some((r) => /esc to interrupt/i.test(r) || /^\s*[·✢✳✶✻✽*]\s+\S+…/.test(r));
   }
 
   // The first message for the terminal that Get started opens. It is a new session, so it starts with the
@@ -375,5 +393,5 @@
     return `Claude Panels has just finished setting you up as ${name}'s chief of staff, and ${name} has pressed Get started. Read today's note in your journal if there is one. Then welcome them in two or three sentences that say what you know about their work. Finish by calling the panels needs_user tool with three replies, each a first thing you could do for them now, drawn from what your instructions say they need.`;
   }
 
-  return { firstHello, trustKeys, readSetupScreen, writingSources, chosenSources, learnsWriting, HELP, SERVICES, SKILL, CONFIDENCE, WRITES_TO, WRITES_FOR, blank, neededKinds, reachRows, otherConnected, knownFolders, layout, portrait, actParts, buildBrief, listWords };
+  return { firstHello, trustKeys, readSetupScreen, looksBusy, writingSources, chosenSources, learnsWriting, HELP, SERVICES, SKILL, CONFIDENCE, WRITES_TO, WRITES_FOR, blank, neededKinds, reachRows, otherConnected, knownFolders, layout, portrait, actParts, buildBrief, listWords };
 });

@@ -106,7 +106,7 @@ The app draws the questions itself, so answering them costs no tokens. A card on
 
 Before the first question, Panels checks that Claude Code is on this Mac and signed in, because nothing after it works without both. If something is missing, a step called **First, Claude Code** says which part, and it can open Anthropic's page for installing Claude Code. Someone who is already set up never sees this step.
 
-A new Claude Code asks a few things in its terminal before its first session: a theme, how to sign in, a sign-in in the browser, and some notes to read. **Sign in** runs that setup in a hidden terminal, in a folder of the app's own, and shows each screen in the journey's window. A click sends the keys that choose that answer, and the answer shows a spinner until the terminal has taken it. The theme is the one thing it answers for you, with Claude Code's own default, because it only changes text colours inside the terminal. A screen the journey does not recognise is shown in Claude Code's own words, with Continue, Cancel and a box to type an answer, so the terminal can stay out of sight. Showing the terminal itself is a last resort, offered as a small link on such a screen.
+A new Claude Code asks a few things in its terminal before its first session: a theme, how to sign in, a sign-in in the browser, and some notes to read. **Sign in** runs that setup in a hidden terminal, in a folder of the app's own, and shows each screen in the journey's window. A click sends the keys that choose that answer, and the answer shows a spinner until the terminal has taken it. Two things it answers for you, because they only change how the terminal looks: the theme, with Claude Code's own default, and Claude Code's offer of its fullscreen display, from the app's own display setting. A screen the journey does not recognise is shown in Claude Code's own words, with Continue, Cancel and a box to type an answer, so the terminal can stay out of sight. Showing the terminal itself is a last resort, offered as a small link on such a screen.
 
 1. **Who it works for.** Your name, your work in a sentence or two, and what to call the harness.
 2. **What it should help with.** You choose as many kinds of work as you like.
@@ -117,7 +117,11 @@ A new Claude Code asks a few things in its terminal before its first session: a 
    If you go on with nothing for it to learn from, one more screen asks whether you are sure. It says what you lose, and offers to learn from the places that are connected, or to connect one if none is. **Carry on without it** is there too, as the quiet button, and the question is not asked twice.
 6. **How it should act.** One sentence made from your answers, with underlined words you can change.
 
-**Set it up** creates the folder, adds it and the folders you chose as harnesses, and starts the setup in a background terminal. The journey stays on screen and shows the setup as three stages: getting to know your work, showing you what it will set up, and setting it up. The stage in progress shows the last things Claude said. No terminal is shown while the setup is going well.
+**Set it up** creates the folder, adds it and the folders you chose as harnesses, and starts the setup in a background terminal. The journey stays on screen and shows the setup as three stages: getting to know your work, showing you what it will set up, and setting it up. The stage in progress shows the last things Claude said. Before Claude has said anything, it says where the setup is and what Claude's tools have done so far. No terminal is shown while the setup is going well.
+
+Anything Claude asks during the setup, such as leave to use a tool, shows once, under the stage it is on. It does not also show as a card at the bottom right.
+
+Answering one of Claude Code's own questions can cut short the first message, which is already running behind it. If Claude's terminal goes quiet at its prompt before any plan has been shown, the app asks it once to carry on. If that does not start it, the journey says the setup has stopped and offers its terminal.
 
 **What it sets up.** A chief of staff is more than one file of instructions. What it makes follows the work you chose, and all of it is inside its own folder.
 

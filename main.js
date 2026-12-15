@@ -788,7 +788,8 @@ function readSessionInfo(file, size) {
 }
 
 function listSessions() {
-  const root = path.join(os.homedir(), '.claude', 'projects');
+  // Claude Code keeps its sessions under its own folder, which CLAUDE_CONFIG_DIR can move.
+  const root = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
   if (!fs.existsSync(root)) return [];
   const sessions = [];
   for (const dir of fs.readdirSync(root, { withFileTypes: true })) {
