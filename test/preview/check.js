@@ -877,7 +877,7 @@ const root = path.resolve(__dirname, '../..');
   say('it asks for a name before it goes on', (await jm.locator('.journey-error').innerText()).startsWith('Give your name') && (await jm.locator('h1').innerText()) === 'Who is it working for?');
   await jm.locator('input').first().fill('Sam');
   await jm.locator('textarea').fill('I run operations at a housing charity.');
-  say('the portrait fills in as you type, and what is still missing is faint', (await tab.locator('#journey-card h2').innerText()) === "Sam's chief of staff" && (await fact('Your work').innerText()) === 'I run operations at a housing charity.' && await tab.locator('.journey-fact.blank').count() === 4 && await jm.locator('textarea').evaluate((t) => document.activeElement === t));
+  say('the portrait fills in as you type, starts with the harnesses you already have, and shows what is missing as faint', (await tab.locator('#journey-card h2').innerText()) === "Sam's chief of staff" && (await fact('Your work').innerText()) === 'I run operations at a housing charity.' && await tab.locator('.journey-fact.blank').count() === 3 && (await fact('Hands work to').innerText()) === 'manage, cli, finance, web-app and research' && await jm.locator('textarea').evaluate((t) => document.activeElement === t));
   await tab.locator('#journey-go').click();
   say('a name that another harness already has is refused, with the reason', (await jm.locator('.journey-error').innerText()).startsWith('You already have a harness called manage'), await jm.locator('.journey-error').innerText());
   await jm.locator('input').nth(1).fill('chief');
@@ -905,7 +905,8 @@ const root = path.resolve(__dirname, '../..');
   say('a plugin that cannot be added says why', (await jm.locator('.journey-error').innerText()) === 'Slack was not connected. Plugins are managed by your organisation.');
   await tab.locator('#journey-go').click();
   const folderRows = await jm.locator('.journey-rows').first().locator('.journey-row > span:first-child').evaluateAll((n) => n.map((x) => x.firstChild.textContent));
-  say('it offers the folders already used with Claude, without the home folder', folderRows.join('|') === 'cli|board-pack', folderRows.join('|'));
+  say('it lists your harnesses first and ticked, then other folders used with Claude, without the home folder', folderRows.join('|') === 'cli|manage|finance|web-app|research|board-pack' && await jm.locator('.journey-rows').first().locator('.journey-row.on').count() === 5, folderRows.join('|'));
+  for (const name of ['manage', 'finance', 'web-app', 'research', 'cli']) await jm.locator('.journey-rows').first().locator('.journey-row', { hasText: new RegExp(`^${name}`) }).click();
   await jm.locator('.journey-row', { hasText: 'board-pack' }).click();
   say('learning how you write from mail is offered and not chosen for you', await jm.locator('.journey-row.on', { hasText: 'Not now' }).count() === 1 && await jm.locator('.journey-row.on', { hasText: 'From the mail you sent' }).count() === 0 && (await fact('Writes').innerText()) === 'like Claude, not like you');
   await jm.locator('.journey-row', { hasText: 'From the mail you sent, in Gmail' }).click();
@@ -927,7 +928,9 @@ const root = path.resolve(__dirname, '../..');
   say("the terminal's first message carries the answers", ['for Sam', 'I run operations at a housing charity.', 'They are new to Claude Code', 'They want you to get on with the work', 'in full detail', 'Never do this without asking: email the board', 'What you can reach: Gmail and Trello', 'board-pack (/Users/sam/work/board-pack)', 'with the Gmail connector', '"What I will set up"', '- commitments.md:', 'Make files and folders only inside this folder'].every((t) => made.first.includes(t)), made.first.slice(0, 200));
   await tab.evaluate(() => (fake.activity[journey.panel.sessionId] = { working: true, line: 'You put the answer first.' }));
   await tab.waitForTimeout(3300);
-  say('while Claude works, the journey shows the last thing it said', (await tab.locator('#journey-feed span').last().innerText()) === 'You put the answer first.');
+  const working = await tab.evaluate(() => ({ stages: [...document.querySelectorAll('.journey-stage')].map((s) => `${s.className.replace('journey-stage', '').trim()}:${s.children[1].innerText}`), said: document.querySelector('.journey-stage.now .journey-said span:last-child')?.innerText, mark: document.querySelectorAll('.journey-stage.now .mark.working').length, terminalShown: Boolean(peeked) || visiblePanels().includes(journey.panel), links: [...document.querySelectorAll('#journey-main .link-btn')].map((b) => b.innerText) }));
+  say('while Claude works, the journey shows three stages, with what it last said under the one in progress', working.stages.join(' / ') === 'now:Getting to know your work / :Showing you what it will set up / :Setting it up' && working.said === 'You put the answer first.' && working.mark === 1, JSON.stringify(working));
+  say('it shows no terminal and offers no way to open one while the setup is going well', working.terminalShown === false && working.links.length === 0);
   // Claude first shows what it will set up, and that page opens by itself.
   const showPage = (id, title, action) =>
     tab.evaluate(([id, title, action]) => new Promise((resolve) => {
@@ -936,11 +939,11 @@ const root = path.resolve(__dirname, '../..');
     }), [id, title, action]);
   const planPage = showPage('jp', 'What I will set up', 'Set it up');
   await tab.waitForTimeout(1500);
-  say('the plan of what it will set up opens as a page to read', await tab.locator('#review-dialog[open]').count() === 1 && (await tab.locator('#review-dialog .review-title').innerText()) === 'What I will set up' && (await tab.locator('#review-dialog .btn.primary').innerText()).includes('Set it up'));
+  say('the plan of what it will set up opens as a page to read, and the second stage says so', (await tab.evaluate(() => document.querySelector('.journey-stage.now').innerText.replace(/\n+/g, ' | '))) === 'Showing you what it will set up | The plan is open for you to read.' && await tab.locator('#review-dialog[open]').count() === 1 && (await tab.locator('#review-dialog .review-title').innerText()) === 'What I will set up' && (await tab.locator('#review-dialog .btn.primary').innerText()).includes('Set it up'));
   await tab.locator('#review-dialog .btn.primary').click();
   const planAnswer = await planPage;
   await tab.waitForTimeout(1500);
-  say('approving the plan keeps the journey open, because the setup is not finished', planAnswer.answer?.action === 'Set it up' && await tab.evaluate(() => journey !== null && !journeyEl.hidden));
+  say('approving the plan moves to the third stage, and the journey stays open', planAnswer.answer?.action === 'Set it up' && await tab.evaluate(() => journey !== null && !journeyEl.hidden && document.querySelectorAll('.journey-stage.done').length === 2 && document.querySelector('.journey-stage.now').children[1].innerText === 'Setting it up'));
   const chiefDraft = showPage('jd', 'Your chief of staff', 'Create it');
   await tab.waitForTimeout(1500);
   say('the instructions then open as the next page', await tab.locator('#review-dialog[open]').count() === 1 && (await tab.locator('#review-dialog .review-title').innerText()) === 'Your chief of staff');
@@ -982,12 +985,28 @@ const root = path.resolve(__dirname, '../..');
   say('choosing one sends it to that terminal, and later questions there go back to the usual rule', await tab.evaluate(() => fake.writes.some(([id, d]) => id === chiefPanel.ptyId && d === 'Plan my day today') && chiefPanel.welcome === false));
 
   await tab.evaluate(async () => {
-    await saveSettings({ chief: '' });
+    await saveSettings({ chief: '', journeyDone: false });
     for (const p of [...panels]) closePanel(p, { confirmed: true });
     updateJourneyButton();
   });
   await tab.waitForTimeout(300);
   say('until a chief of staff is set up, the empty window offers the journey', await tab.locator('#empty-journey').isVisible());
+
+  // Someone who already has a harness that does this job says which one, and nothing is changed.
+  await tab.locator('#empty-journey').click();
+  await tab.waitForTimeout(200);
+  await tab.locator('#journey .link-btn', { hasText: 'I already have one' }).click();
+  const have = await tab.evaluate(() => ({ title: document.querySelector('#journey-main h1').innerText, rows: [...document.querySelectorAll('#journey-main .journey-row')].map((r) => r.firstChild.firstChild.textContent) }));
+  await jm.locator('.journey-row', { hasText: /^manage/ }).click();
+  await tab.evaluate(() => ((fake.started = null), (fake.madeFolder = null)));
+  await tab.locator('#journey-go').click();
+  await tab.waitForTimeout(400);
+  say('someone who already has a chief of staff picks it from their harnesses', have.title === 'Which harness is your chief of staff?' && have.rows.includes('manage') && have.rows.includes('cli'), JSON.stringify(have));
+  say('Use this one remembers it, and reads, makes and starts nothing', await tab.evaluate(() => settings.chief === 'manage' && settings.journeyDone === true && journey === null && fake.started === null && fake.madeFolder === null && panels.length === 0 && document.getElementById('empty-journey').hidden));
+  await tab.evaluate(async () => {
+    await saveSettings({ chief: '', journeyDone: false });
+    updateJourneyButton();
+  });
 
   // Someone who has not signed in to Claude Code is guided to do that before the first question.
   await tab.evaluate(() => (fake.ready = { installed: true, signedIn: false }));
@@ -1015,10 +1034,10 @@ const root = path.resolve(__dirname, '../..');
   say("when Claude Code is not on the Mac, the step opens Anthropic's page for installing it", (await jm.locator('.journey-row').first().innerText()).startsWith('Claude Code is not on this Mac') && await tab.evaluate(() => fake.opened === 'https://code.claude.com/docs/en/setup') && await jm.locator('.journey-row .btn', { hasText: 'Sign in' }).count() === 0);
   await jm.locator('.link-btn', { hasText: 'Back' }).click();
   await tab.locator('#journey .link-btn', { hasText: 'Skip for now' }).click();
-  say('Skip for now closes it', await tab.locator('#journey').isHidden());
+  say('Skip for now closes it, and the empty window stops offering it', await tab.locator('#journey').isHidden() && await tab.locator('#empty-journey').isHidden());
 
   // Claude Code asks in the terminal whether a new folder can be trusted. The setup terminal is in the
-  // background, so the journey opens it in the drawer and says what the question is.
+  // background, so the journey asks the question in its own window.
   await tab.evaluate(async () => {
     fake.ready = null;
     fake.folderIsNew = true;
@@ -1030,12 +1049,28 @@ const root = path.resolve(__dirname, '../..');
     scanApprovals();
   });
   await tab.waitForTimeout(400);
-  const trust = await tab.evaluate(() => ({ drawer: peeked === journey.panel && !document.getElementById('peek').hidden, journeyShown: !journeyEl.hidden, notice: document.body.innerText.match(/Claude Code is asking about the folder[^]*?carries on from there\./)?.[0] || '' }));
-  say('when Claude Code asks whether to trust the new folder, the journey opens that terminal in the drawer and says what the question is', trust.drawer && trust.journeyShown && trust.notice.includes('It asks this once for each new folder.') && trust.notice.includes('Panels made ~/chief2 a moment ago, and it is empty.'), JSON.stringify(trust));
+  await tab.waitForTimeout(900);
+  const trust = await tab.evaluate(() => ({ ask: document.querySelector('.journey-ask')?.innerText.replace(/\n+/g, ' | ') || '', buttons: [...document.querySelectorAll('.journey-ask .btn')].map((b) => `${b.innerText}${b.classList.contains('primary') ? '*' : ''}`), terminalShown: Boolean(peeked) || visiblePanels().includes(journey.panel) }));
+  say("Claude Code's question about a new folder is asked in the setup window, with no terminal shown", trust.ask.startsWith('Claude Code asks whether you trust this folder. | Panels made ~/chief2 a moment ago, and it is empty.') && trust.buttons.join('|') === 'Trust this folder*|Do not trust it' && trust.terminalShown === false, JSON.stringify(trust));
+  await tab.evaluate(() => (fake.writes.length = 0));
+  await tab.locator('.journey-ask .btn.primary').click();
+  await tab.waitForTimeout(200);
+  say('the answer you choose is sent to that terminal as the keys that choose it', await tab.evaluate(() => fake.writes.length === 1 && fake.writes[0][0] === journey.panel.ptyId && fake.writes[0][1] === '\x1b[B\r'), await tab.evaluate(() => JSON.stringify(fake.writes)));
+  await tab.evaluate(() => {
+    journey.panel.term.write('\x1b[2J\x1b[H');
+    journey.madeFolder = false;
+  });
+  await tab.waitForTimeout(1300);
+  const gone = await tab.evaluate(() => document.querySelectorAll('.journey-ask').length);
+  await tab.evaluate(() => journey.panel.term.write('Is this a project you created or one you trust?\r\n> No, exit\r\n  Yes, I trust this folder\r\n'));
+  await tab.waitForTimeout(1500);
+  say('for a folder that was already there, trusting it is not the highlighted answer', gone === 0 && (await tab.evaluate(() => [...document.querySelectorAll('.journey-ask .btn')].map((b) => b.classList.contains('primary')).join())) === 'false,false' && (await tab.locator('.journey-ask small').innerText()).includes('which was already there'));
+  await tab.evaluate(() => journey.panel.term.write('\x1b[2J\x1b[H'));
+  await tab.waitForTimeout(1300);
   // A setup that never shows a result still finishes, once a page has been approved and its terminal is still.
   await tab.evaluate(() => fake.app('jd2', 'draft', { from: journey.panel.number, draft: { title: 'What I will set up', kind: 'document', text: '# What I will set up', action: 'Set it up' }, waitMs: 20000 }));
   await tab.waitForTimeout(1500);
-  say('the plan still opens by itself while the drawer is open', await tab.locator('#review-dialog[open] .review-title').count() === 1);
+  say('the plan opens by itself after the question is answered', await tab.locator('#review-dialog[open] .review-title').count() === 1);
   await tab.locator('#review-dialog .btn.primary').click();
   await tab.waitForTimeout(1200);
   const waiting = await tab.evaluate(() => {

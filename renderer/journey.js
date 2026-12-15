@@ -111,8 +111,10 @@
 
   // The folders the person already uses with Claude, newest first, from the saved sessions. Each is
   // { path, sessions }. The chief of staff's own folder and the home folder are left out.
-  function knownFolders(sessions, { home = '', own = '' } = {}) {
+  function knownFolders(sessions, { home = '', own = '', harnesses = [] } = {}) {
     const byPath = new Map();
+    // The harnesses they already have in Panels come first, whether or not they have a session yet.
+    for (const h of harnesses) if (h.path !== own && h.path !== home) byPath.set(h.path, { path: h.path, sessions: 0, last: 0, harness: h.name });
     for (const s of sessions) {
       if (!s.cwd || s.cwd === home || s.cwd === own) continue;
       const f = byPath.get(s.cwd) || { path: s.cwd, sessions: 0, last: 0 };
@@ -120,7 +122,20 @@
       f.last = Math.max(f.last, Number(s.updated || 0));
       byPath.set(s.cwd, f);
     }
-    return [...byPath.values()].sort((a, b) => b.last - a.last || b.sessions - a.sessions).slice(0, 8);
+    return [...byPath.values()].sort((a, b) => Boolean(b.harness) - Boolean(a.harness) || b.last - a.last || b.sessions - a.sessions).slice(0, 8);
+  }
+
+  // Claude Code asks once whether a new folder can be trusted, with a short list that the arrow keys move
+  // through. Given the rows on the terminal's screen, this returns the keys that choose each answer, or
+  // null when the question is not there or cannot be read. The app only sends them when the user chooses.
+  function trustKeys(rows) {
+    const find = (re) => rows.findIndex((r) => re.test(r));
+    const yes = find(/^\s*[❯>]?\s*(\d+\.\s*)?Yes, I trust/i);
+    const no = find(/^\s*[❯>]?\s*(\d+\.\s*)?No\b/i);
+    const at = rows.findIndex((r, i) => (i === yes || i === no) && /^\s*[❯>]/.test(r));
+    if (yes < 0 || no < 0 || at < 0) return null;
+    const move = (to) => (to > at ? '\x1b[B'.repeat(to - at) : '\x1b[A'.repeat(at - to)) + '\r';
+    return { yes: move(yes), no: move(no) };
   }
 
   // What the chief of staff sets up in its own folder, which follows the work that was chosen. Each item is
@@ -245,5 +260,5 @@
     return `Claude Panels has just finished setting you up as ${name}'s chief of staff, and ${name} has pressed Get started. Read today's note in your journal if there is one. Then welcome them in two or three sentences that say what you know about their work. Finish by calling the panels needs_user tool with three replies, each a first thing you could do for them now, drawn from what your instructions say they need.`;
   }
 
-  return { firstHello, HELP, SERVICES, SKILL, CONFIDENCE, WRITES_TO, WRITES_FOR, blank, neededKinds, reachRows, otherConnected, knownFolders, layout, portrait, actParts, buildBrief, listWords };
+  return { firstHello, trustKeys, HELP, SERVICES, SKILL, CONFIDENCE, WRITES_TO, WRITES_FOR, blank, neededKinds, reachRows, otherConnected, knownFolders, layout, portrait, actParts, buildBrief, listWords };
 });

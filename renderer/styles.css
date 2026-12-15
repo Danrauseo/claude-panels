@@ -1445,7 +1445,7 @@ dialog.review[open] { display: flex; flex-direction: column; }
 .journey {
   position: absolute;
   inset: 40px 0 28px var(--rail);
-  z-index: 4; /* above the terminals, below the drawer that shows a background terminal and the card for what needs you */
+  z-index: 4; /* above the terminals, below the card for what needs you */
   display: flex;
   justify-content: center;
   padding: 7vh 24px 24px;
@@ -1506,9 +1506,20 @@ button.journey-row:hover { background: var(--btn-hover); }
 /* The way back into the setup session is there for those who want it, and does not ask to be pressed. */
 .journey-foot .btn.quiet { opacity: 0.55; }
 .journey-foot .btn.quiet:hover { opacity: 0.85; }
-.journey-feed { display: flex; flex-direction: column; gap: 6px; min-height: 96px; }
-.journey-feed span { color: var(--muted); line-height: 1.5; animation: fade-in var(--slow) ease-out; }
-.journey-feed span:last-child { color: var(--text); }
+/* While Claude works, the setup is shown as three stages. The one in progress has the working mark, and
+   under it the last things Claude said, newest last and brightest. */
+.journey-stages { display: flex; flex-direction: column; gap: 14px; min-height: 150px; }
+.journey-stage { display: grid; grid-template-columns: 18px 1fr; column-gap: 10px; row-gap: 4px; align-items: center; color: var(--faint); }
+.journey-stage.now, .journey-stage.done { color: var(--text); }
+.journey-stage .mark { width: 14px; height: 14px; }
+.journey-stage .tick { color: var(--muted); text-align: center; }
+.journey-stage .dot { width: 5px; height: 5px; border-radius: 50%; background: rgb(var(--ink) / 0.16); justify-self: center; }
+.journey-said { grid-column: 2; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.journey-said span { color: var(--muted); line-height: 1.5; animation: fade-in var(--slow) ease-out; }
+.journey-said span:last-child { color: var(--text); }
+.journey-ask { grid-column: 2; margin-top: 4px; padding: 10px 12px; background: var(--raised); border: 1px solid var(--border); border-radius: var(--r2); color: var(--text); line-height: 1.5; }
+.journey-ask small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.journey-ask .reminder-buttons { margin-top: 10px; }
 
 /* The portrait of the chief of staff. A line that is still missing is faint, and one that has just been
    learnt is in the accent colour until the next step. */
