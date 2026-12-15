@@ -43,4 +43,6 @@ contextBridge.exposeInMainWorld('panelsApi', {
   onTasksDue: (fn) => ipcRenderer.on('tasks:due', (_e, list) => fn(list)),
   onTasksChanged: (fn) => ipcRenderer.on('tasks:changed', () => fn()),
   onTaskStart: (fn) => ipcRenderer.on('tasks:start', (_e, id) => fn(id)),
+  onTasksRunning: (fn) => ipcRenderer.on('tasks:running', (_e, ids) => fn(ids)),
+  tryCheck: (details) => ipcRenderer.invoke('tasks:try', details),
 });

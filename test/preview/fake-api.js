@@ -70,10 +70,20 @@
       if (t) t.pending = null;
       return { ...t, nextRunText: 'today at 10:10am' };
     },
-    updateTask: async (id, details) => (fake.edited = [id, details]),
+    updateTask: async (id, details) => {
+      fake.edited = [id, details];
+      const t = fake.tasks.find((x) => x.id === id);
+      if (t && details.check) t.check = { ...t.check, ...details.check };
+    },
     removeTask: async () => ({}),
     onTasksDue: on('tasksDue'),
     onTasksChanged: on('tasksChanged'),
     onTaskStart: on('taskStart'),
+    onTasksRunning: on('tasksRunning'),
+    // Try it on the save card: fake.tryResult is what the command is said to have printed.
+    tryCheck: async (details) => {
+      fake.tried = details;
+      return fake.tryResult || { count: 0, text: '' };
+    },
   };
 })();

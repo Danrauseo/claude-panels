@@ -11,7 +11,7 @@ const worklog = require('./lib/worklog');
 const readline = require('readline');
 const { scanChanges } = require('./lib/changes');
 const { createTaskStore } = require('./lib/tasks');
-const { runCommand } = require('./lib/watch');
+const { runCommand, cleanCheck, readRun, foundText } = require('./lib/watch');
 
 // A separate settings folder can be set for testing, so a test copy never touches the installed app's settings.
 if (process.env.CLAUDE_PANELS_PROFILE) app.setPath('userData', process.env.CLAUDE_PANELS_PROFILE);
@@ -166,7 +166,8 @@ function panelsPrompt(number, name) {
     'the prompt. It never runs without their yes. ' +
     'When the user wants to know when something happens or changes, and a shell command can tell, use the panels ' +
     'schedule_check tool instead of checking again and again yourself. The app runs the command on a timer ' +
-    'without calling a model, and a terminal starts only when the command prints something new.\n\n' +
+    'without calling a model. Only when the command prints something new do the new lines come back to you, ' +
+    'or go to a new terminal.\n\n' +
     'The user often works in another terminal while you work, and the app shows your AskUserQuestion questions ' +
     'there as a card they can answer with one click. Plain questions in your replies do not appear there. So ' +
     'whenever you need the user to approve something, confirm a step or choose between options before you carry ' +
@@ -329,9 +330,10 @@ function startTerminal({ cwd, cols, rows, resumeId, name, number, firstMessage, 
     claudeLine += ` --resume ${resumeId}`;
   } else {
     claudeLine += ` --session-id ${sessionId}`;
-    // A terminal opened by another terminal starts with that terminal's task as its first message.
-    if (firstMessage) claudeLine += ' "$CLAUDE_PANELS_FIRST"';
   }
+  // A terminal opened by another terminal starts with that terminal's task as its first message. A session
+  // that is resumed to hear what its check found gets that as its next message.
+  if (firstMessage) claudeLine += ' "$CLAUDE_PANELS_FIRST"';
 
   // Run Claude first. When Claude exits, leave the user in a normal shell in the same folder.
   const script = `${claudeLine}; exec "${userShell}" -l -i`;
@@ -353,7 +355,7 @@ function startTerminal({ cwd, cols, rows, resumeId, name, number, firstMessage, 
     ...(useCodeMode ? { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' } : {}),
     // wait_for_report can wait for up to two hours, so Claude must not give up on the tool sooner.
     MCP_TOOL_TIMEOUT: process.env.MCP_TOOL_TIMEOUT || String(WAIT_LIMIT_MS + 5 * 60 * 1000),
-    ...(firstMessage && !resumeId ? { CLAUDE_PANELS_FIRST: String(firstMessage).slice(0, 8000) } : {}),
+    ...(firstMessage ? { CLAUDE_PANELS_FIRST: String(firstMessage).slice(0, 8000) } : {}),
   };
 
   const proc = pty.spawn(userShell, ['-l', '-i', '-c', script], {
@@ -513,8 +515,8 @@ async function scheduleForClaude({ from, title, prompt, harness, folder, schedul
   });
   const answer = await askWindow('schedule-confirm', draft, 280000);
   if (!answer.saved) throw new Error(`The user chose not to save this ${check ? 'check' : 'scheduled task'}. Ask them what to change.`);
-  // The user decides on the card whether a check may start a terminal by itself.
-  if (draft.check && typeof answer.start === 'boolean') draft.check.start = answer.start;
+  // The user may change the timer and what happens at a find on the card, before saving.
+  if (draft.check && answer.check) draft.check = cleanCheck({ ...draft.check, ...answer.check, command: draft.check.command, looksFor: draft.check.looksFor });
   const task = taskStore.add(draft);
   send('tasks:changed');
   if (task.check) setTimeout(runChecks, 500); // its first run
@@ -535,11 +537,13 @@ function runChecks() {
   for (const t of taskStore.dueChecks()) {
     if (checksRunning.has(t.id)) continue;
     checksRunning.add(t.id);
+    send('tasks:running', [...checksRunning]);
     const run = fs.existsSync(t.folder)
       ? runCommand({ shell: userShell, shellArgs: ['-l', '-i', '-c'], command: t.check.command, cwd: t.folder, env: cleanEnv() })
       : Promise.resolve({ error: `The folder no longer exists: ${t.folder}` });
     run.then((result) => {
       checksRunning.delete(t.id);
+      send('tasks:running', [...checksRunning]);
       const found = taskStore.checked(t.id, result);
       send('tasks:changed');
       if (found) tellDue([found]);
@@ -559,9 +563,10 @@ function tellDue(fresh) {
   if (!fresh.length) return;
   send('tasks:due', taskStore.pending());
   send('tasks:changed');
-  // A check the user allowed to start by itself opens its terminal now. If it may not, its card waits.
+  // A check the user allowed to go ahead opens its terminal now. If it may not, its card waits. A find
+  // that goes back to the terminal that asked opens nothing, and the window passes it on.
   for (const t of fresh) {
-    if (t.check?.start && t.pending?.found && win && !win.isDestroyed() && checkMayStart()) send('tasks:start', t.id);
+    if (t.check?.start && !t.check.tell && t.pending?.found && win && !win.isDestroyed() && checkMayStart()) send('tasks:start', t.id);
   }
   // The Mac notification is only for when the user is not looking at the window.
   if (win && !win.isDestroyed() && win.isFocused()) return;
@@ -597,6 +602,14 @@ ipcMain.handle('tasks:update', (_e, id, details) => {
   const task = taskStore.update(id, details, findPlace(details.harness, details.folder));
   send('tasks:changed');
   return task;
+});
+// Try it on the card: runs a check's command once and says what it printed. Only the user's click starts it.
+ipcMain.handle('tasks:try', async (_e, { command, harness, folder }) => {
+  const place = findPlace(harness, folder);
+  if (!fs.existsSync(place.folder)) return { error: `The folder no longer exists: ${place.folder}` };
+  const run = await runCommand({ shell: userShell, shellArgs: ['-l', '-i', '-c'], command: cleanCheck({ command, every: 1 }).command, cwd: place.folder, env: cleanEnv() });
+  const read = readRun(run);
+  return read.error ? { error: read.error } : { count: read.fresh.length, text: foundText(read.fresh.slice(0, 3)) + (read.fresh.length > 3 ? `\nand ${read.fresh.length - 3} more` : '') };
 });
 ipcMain.handle('tasks:remove', (_e, id) => {
   taskStore.remove(id);

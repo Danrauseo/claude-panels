@@ -1435,11 +1435,56 @@ dialog.review[open] { display: flex; flex-direction: column; }
   border-radius: var(--r2);
   padding: 6px 8px;
 }
-/* A check's command and the lines it printed are set as code, and long lines wrap. */
-.reminder-prompt.code, .task-prompt.code, .field textarea.code { font: 12px/1.5 var(--mono); overflow-wrap: anywhere; }
-.reminder-prompt.code:not(.full) { -webkit-line-clamp: 5; background: var(--sunken); border: 1px solid var(--border); border-radius: var(--r2); padding: 6px 8px; }
-.reminder-meta.gap { margin-top: 8px; }
-.reminder-choice { display: flex; gap: 6px; align-items: center; margin-top: 8px; color: var(--text); }
+/* ---------- Checks ---------- */
+
+/* A check is shown with the few styles a card already has: its sentence as body text, and its command and
+   the lines it printed as one muted line of code. Every block sits 8px under the one before. */
+.check-text { color: var(--text); line-height: 1.5; }
+.reminder-card .check-text { margin-top: 1px; }
+.pick {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  border-bottom: 1px dotted rgb(var(--ink) / 0.45);
+  border-radius: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.pick:hover { border-bottom-color: var(--text); }
+.pick:focus-visible { outline-offset: 2px; }
+.pick-menu { white-space: nowrap; }
+.pick-menu .snooze-item { display: flex; gap: 16px; justify-content: space-between; }
+.pick-tick { color: var(--muted); }
+.check-line { display: flex; gap: 10px; align-items: baseline; margin-top: 8px; }
+.check-cmd { font: 12px/1.5 var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; cursor: pointer; }
+.check-cmd.open { white-space: pre-wrap; overflow-wrap: anywhere; }
+.check-note { color: var(--muted); margin-top: 2px; }
+.check-lines { display: block; font: 12px/1.5 var(--mono); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 7.5em; overflow: hidden; }
+.reminder-card > .check-lines { margin-top: 2px; }
+.check-ask { display: flex; align-items: center; justify-content: space-between; color: var(--text); border-top: 1px solid var(--border); margin-top: 10px; padding-top: 8px; cursor: pointer; }
+.field textarea.code { font: 12px/1.5 var(--mono); overflow-wrap: anywhere; }
+
+/* In the Scheduled tasks window the same parts sit in a check's row. */
+.task-row .check-text { font-size: 13px; margin-top: 4px; }
+.task-row .check-ask { border-top: none; margin-top: 6px; padding-top: 0; justify-content: flex-start; gap: 10px; font-size: 12px; }
+.task-row .check-line { margin-top: 6px; }
+.check-state { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+
+/* A check's last runs, one dot each, and its eye in the Sessions list. */
+.run-dots { display: inline-flex; gap: 3px; align-items: center; margin-left: auto; }
+.run-dots i { width: 5px; height: 5px; border-radius: 50%; background: rgb(var(--ink) / 0.16); }
+.run-dots i.hit { background: var(--ask); }
+.run-dots i.bad { background: var(--wrong); }
+.run-dots i.now { background: var(--work); box-shadow: 0 0 0 3px rgb(var(--work-rgb) / 0.2); }
+.check-state .run-dots { margin-left: 0; }
+.watch-eye { display: grid; width: 14px; height: 14px; color: var(--muted); flex: none; }
+.watch-eye svg { width: 100%; height: 100%; }
+.watch-eye.live { color: var(--work); }
+.watch-eye.found { color: var(--ask); }
+.watch-when { margin-left: auto; color: var(--faint); font-size: 12px; white-space: nowrap; }
+.tree-row.watch { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 2px; padding-top: 6px; padding-bottom: 8px; }
+.tree-row.watch .map-sub { display: flex; align-items: center; }
 .reminder-buttons { display: flex; gap: 6px; margin-top: 10px; align-items: center; }
 .reminder-buttons .btn { height: 26px; padding: 0 10px; font-size: 12px; }
 .reminder-error { margin-top: 6px; }

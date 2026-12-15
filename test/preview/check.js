@@ -641,47 +641,125 @@ const root = path.resolve(__dirname, '../..');
   const asideLine = await tab.evaluate(() => asideText({ tag: 'v9.9.9', files: ['main.js'], folder: '/Users/sam/claude-panels' }));
   say('the notice after an update names the edited files and where the edits are kept', asideLine.startsWith('main.js had been edited in ~/claude-panels.') && asideLine.includes('git stash list'), asideLine);
 
-  // A check: a command the app runs on a timer. Claude asks to save one, and the user sees the command first.
+  // A check: a command the app runs on a timer. Claude asks to save one, and the card reads as one sentence.
   const confirm = tab.evaluate(() => new Promise((resolve) => {
+    window.asker = panels.find((x) => x.running && !x.inBackground && !x.prompt);
     window.aCheck = {
       id: 'c1', title: 'Checks on pull request 12', prompt: 'Find out why the check failed and fix it.', harness: 'cli', folder: '/Users/sam/code/cli',
-      check: { command: "gh pr checks 12 --json name,state -q '.[] | select(.state==\"FAILURE\") | .name'", every: 10, start: false, once: false },
-      scheduleText: 'Checks every 10 minutes', nextRunText: 'today at 10am', createdText: 'Monday 14 December', createdBy: { name: '1-manage' },
-      status: 'active', pending: null, lastCheck: null,
+      check: { command: "gh pr checks 12 --json name,state -q '.[] | select(.state==\"FAILURE\") | .name'", every: 10, looksFor: 'a failed check on pull request 12', tell: true, start: false, once: true },
+      scheduleText: 'Checks every 10 minutes, and stops when it finds something', nextRunText: 'today at 10am', createdText: 'Monday 14 December',
+      createdBy: { number: asker.number, name: asker.name, sessionId: asker.sessionId }, status: 'active', pending: null, lastCheck: null, runs: '',
     };
     fake.app('k1', 'schedule-confirm', aCheck);
     const t = setInterval(() => fake.results.k1 && (clearInterval(t), resolve(fake.results.k1)), 50);
   }));
   await tab.waitForTimeout(300);
   const confirmCard = tab.locator('.reminder-card.confirm');
-  say('the card for a new check shows the whole command and what a find starts', (await confirmCard.locator('.reminder-prompt.code').innerText()).includes('gh pr checks 12') && (await confirmCard.innerText()).includes('Find out why the check failed') && (await confirmCard.innerText()).includes('wants to run a check'), await confirmCard.innerText());
-  say('opening a terminal without asking starts unticked', !(await confirmCard.locator('.reminder-choice input').isChecked()));
-  await confirmCard.locator('.reminder-choice input').check();
+  const askerKey = await tab.evaluate(() => termWords(asker));
+  say('the card for a new check reads as one sentence, with its command under it', (await confirmCard.locator('.check-text').innerText()) === `Every 10 minutes, looks for a failed check on pull request 12. When it finds something, it tells ${askerKey} and stops.` && (await confirmCard.locator('.check-cmd').innerText()).includes('gh pr checks 12') && (await confirmCard.locator('.note-head').innerText()).includes(`${askerKey} wants to keep watch`), await confirmCard.innerText());
+  await confirmCard.locator('.pick', { hasText: '10 minutes' }).click();
+  await tab.locator('.pick-menu .snooze-item', { hasText: '30 minutes' }).click();
+  await confirmCard.locator('.pick', { hasText: 'stops' }).click();
+  const onceMenu = await tab.locator('.pick-menu .snooze-item').allInnerTexts();
+  await tab.locator('.pick-menu .snooze-item', { hasText: 'keeps looking' }).click();
+  say('the underlined words open a menu, and a choice rewrites the sentence', onceMenu.length === 2 && onceMenu[0].startsWith('stops') && (await confirmCard.locator('.check-text').innerText()).startsWith('Every 30 minutes,') && (await confirmCard.locator('.check-text').innerText()).endsWith('and keeps looking.') && await tab.locator('.pick-menu').count() === 0, await confirmCard.locator('.check-text').innerText());
+  await tab.evaluate(() => (fake.tryResult = { count: 2, text: 'lint\nbuild' }));
+  await confirmCard.locator('.link-btn', { hasText: 'Try it' }).click();
+  await tab.waitForTimeout(200);
+  say('Try it runs the command once and shows what it printed', (await confirmCard.locator('.check-note').innerText()).replace(/\s+/g, ' ') === 'It printed 2 lines just now: lint build' && await tab.evaluate(() => fake.tried.command.startsWith('gh pr checks 12') && fake.tried.harness === 'cli') && (await confirmCard.locator('.link-btn').innerText()) === 'Try again', await confirmCard.locator('.check-note').innerText());
+  say('Ask me first starts on', await confirmCard.locator('.check-ask input').isChecked());
+  await confirmCard.locator('.check-ask input').uncheck();
   await confirmCard.locator('.btn.primary').click();
   const savedCheck = await confirm;
-  say('Save answers with the choice the user made on the card', savedCheck.saved === true && savedCheck.start === true, JSON.stringify(savedCheck));
+  say('Save answers with the choices made on the card', savedCheck.saved === true && JSON.stringify(savedCheck.check) === JSON.stringify({ every: 30, tell: true, once: false, start: true }), JSON.stringify(savedCheck));
 
-  // The command printed something new, so the check has a card with the new lines.
-  await tab.evaluate(() => {
-    fake.tasks = [{ ...aCheck, pending: { since: 1, missed: 1, found: 'lint\nbuild', count: 2 }, lastCheck: { at: 1, found: 2 }, lastCheckText: 'today at 10am' }];
-    fake.tasksDue(fake.tasks);
+  // The Sessions list shows each check that is still looking, with its last runs as dots.
+  await tab.evaluate(async () => {
+    fake.tasks = [{ ...aCheck, runs: '..h.b', lastCheck: { at: Date.now() - 5 * 60000, found: 0 }, lastCheckText: 'today at 10am' }, { ...aCheck, id: 'old', status: 'finished', finished: { how: 'accepted', at: 1 } }];
+    toggleSidebar(true);
+    await refreshTasks();
+  });
+  await tab.waitForTimeout(400);
+  const watchRow = tab.locator('.tree-row.watch');
+  say('the Sessions list has a Watching group with one row for each check that is still looking', await watchRow.count() === 1 && (await tab.locator('.tree-row.group', { hasText: 'Watching' }).count()) === 1 && (await watchRow.locator('.map-name').innerText()) === 'Checks on pull request 12' && (await watchRow.locator('.watch-when').innerText()) === '5 min ago');
+  say('the row shows its last runs as dots, with finds and failures marked', await watchRow.locator('.run-dots i').count() === 5 && await watchRow.locator('.run-dots i.hit').count() === 1 && await watchRow.locator('.run-dots i.bad').count() === 1);
+  await tab.evaluate(() => fake.tasksRunning(['c1']));
+  await tab.waitForTimeout(300);
+  say('while its command runs, the eye is green and a green dot is added', await watchRow.locator('.watch-eye.live').count() === 1 && await watchRow.locator('.run-dots i.now').count() === 1 && (await watchRow.locator('.watch-when').innerText()) === 'looking now');
+  await tab.evaluate(() => fake.tasksRunning([]));
+
+  // The command printed something new while the terminal that asked is open, so the find is that
+  // terminal's and shows in what needs you.
+  const countBefore = Number((await tab.locator('#needs-count').innerText()) || 0);
+  await tab.evaluate(async () => {
+    fake.tasks = [{ ...aCheck, pending: { since: Date.now(), missed: 1, found: 'lint\nbuild', count: 2 }, lastCheck: { at: Date.now(), found: 2 }, lastCheckText: 'today at 10am' }];
+    await refreshTasks();
+    scanApprovals();
+    attention.front = attentionItems().find((i) => i.kind === 'find')?.id;
+    attention.sig = '';
+    drawDock();
   });
   await tab.waitForTimeout(300);
-  const findCard = tab.locator('.reminder-card:not(.confirm)');
-  say('a check that found something shows its new lines on a card', (await findCard.locator('.reminder-prompt.code').innerText()) === 'lint\nbuild' && (await findCard.locator('.reminder-meta').innerText()) === 'Checks every 10 minutes. It found 2 new lines.', await findCard.innerText());
-  const countBefore = await tab.evaluate(() => panels.length);
+  const findCard = tab.locator('.dock .ask-card');
+  say('a find from an open terminal shows in what needs you, with its new lines', (await findCard.locator('.ask-title').innerText()) === 'Checks on pull request 12' && (await findCard.locator('.ask-code').innerText()) === 'lint\nbuild' && await tab.locator('.reminder-card:not([data-state])').count() === 0, await findCard.innerText());
+  say('the strip counts it, and the terminal is marked as needing you', Number(await tab.locator('#needs-count').innerText()) === countBefore + 1 && await tab.evaluate(() => asker.needsApproval === true));
+  const findButtons = await findCard.locator('.ask-choices .btn').allInnerTexts();
+  say('the place the check was set up to use is the first button', findButtons.join('|') === `Tell ${askerKey}|New terminal|Dismiss`, findButtons.join('|'));
+  await tab.evaluate(() => (fake.writes.length = 0));
   await findCard.locator('.btn.primary').click();
   await tab.waitForTimeout(500);
-  const checkOpened = await tab.evaluate(() => {
-    const p = panels.find((x) => x.taskId === 'c1');
-    return { count: panels.length, title: p?.title, answered: fake.answered?.at(-1), first: p?.firstMessage || '' };
-  });
-  say('Open a terminal starts one for the check and answers the card', checkOpened.count === countBefore + 1 && checkOpened.answered?.[0] === 'c1' && checkOpened.answered?.[1] === 'accept', JSON.stringify(checkOpened));
+  const told = await tab.evaluate(() => ({ writes: fake.writes.filter(([id]) => id === asker.ptyId).map(([, d]) => d), answered: fake.answered.at(-1), left: attentionItems().filter((i) => i.kind === 'find').length }));
+  say('Tell types the new lines and the task into that terminal as one message, and answers the check', told.writes.length === 2 && told.writes[0].startsWith('Your check "Checks on pull request 12" has found something new.') && told.writes[0].includes('lint | build') && told.writes[0].endsWith('Now do this: Find out why the check failed and fix it.') && !told.writes[0].includes('\n') && told.writes[1] === '\r' && told.answered[0] === 'c1' && told.answered[1] === 'accept' && told.left === 0, JSON.stringify(told));
 
-  // While that terminal is open, a check that may start by itself leaves its next find as a card.
+  // A find that may go ahead is typed in by itself, but not while that terminal holds something unsent.
   await tab.evaluate(async () => {
-    fake.tasks = [{ ...aCheck, check: { ...aCheck.check, start: true }, pending: { since: 2, missed: 1, found: 'deploy', count: 1 } }];
-    fake.tasksDue(fake.tasks);
+    fake.writes.length = 0;
+    asker.unsent = true;
+    window.stalePending = { since: Date.now(), missed: 1, found: 'deploy', count: 1 };
+    fake.tasks = [{ ...aCheck, check: { ...aCheck.check, start: true }, pending: stalePending }];
+    await refreshTasks();
+    scanApprovals();
+  });
+  await tab.waitForTimeout(300);
+  say('a find that may go ahead waits while that terminal holds something typed and not sent', await tab.evaluate(() => fake.writes.length === 0 && attentionItems().some((i) => i.kind === 'find')));
+  await tab.evaluate(() => {
+    asker.unsent = false;
+    scanApprovals();
+  });
+  await tab.waitForTimeout(500);
+  say('once that terminal is clear, the find is typed in without asking', await tab.evaluate(() => fake.writes.some(([id, d]) => id === asker.ptyId && d.includes('deploy')) && fake.answered.at(-1)[1] === 'accept' && !attentionItems().some((i) => i.kind === 'find')));
+  // The app can list a find again before it has recorded the answer. The find is still typed in only once.
+  const typedOnce = await tab.evaluate(async () => {
+    fake.tasks[0].pending = window.stalePending;
+    await refreshTasks();
+    scanApprovals();
+    scanApprovals();
+    await new Promise((r) => setTimeout(r, 400));
+    return fake.writes.filter(([id, d]) => id === asker.ptyId && d.includes('deploy')).length;
+  });
+  say('a find that is listed again before its answer is recorded is not typed in twice', typedOnce === 1, String(typedOnce));
+
+  // The terminal that asked is closed, so the find is a card of its own.
+  await tab.evaluate(async () => {
+    fake.tasks = [{ ...aCheck, createdBy: { number: 9, name: '9-cli', sessionId: 'closed-session' }, pending: { since: Date.now(), missed: 1, found: 'lint', count: 1 } }];
+    await refreshTasks();
+  });
+  await tab.waitForTimeout(300);
+  const awayCard = tab.locator('.reminder-card:not([data-state])');
+  const awayButtons = await awayCard.locator('.btn').allInnerTexts();
+  say('a find whose terminal is closed is a card that offers to resume its session or open a new terminal', awayButtons.join('|') === 'Resume its session|New terminal|Dismiss' && (await awayCard.locator('.check-lines').innerText()) === 'lint' && (await awayCard.locator('.check-text').innerText()) === 'It found 1 new line.', await awayCard.innerText());
+  await awayCard.locator('.btn', { hasText: 'Resume its session' }).click();
+  await tab.waitForTimeout(300);
+  say('a session that cannot be resumed says so on the card', (await awayCard.locator('.reminder-error').innerText()).startsWith('That session can no longer be resumed'));
+  const panelsBefore = await tab.evaluate(() => panels.length);
+  await awayCard.locator('.btn', { hasText: 'New terminal' }).click();
+  await tab.waitForTimeout(500);
+  say('New terminal opens one for the check and answers the card', await tab.evaluate((n) => panels.length === n + 1 && panels.some((x) => x.taskId === 'c1') && fake.answered.at(-1)[1] === 'accept', panelsBefore));
+
+  // While that terminal is open, a check that opens new terminals by itself leaves its next find as a card.
+  await tab.evaluate(async () => {
+    fake.tasks = [{ ...aCheck, check: { ...aCheck.check, tell: false, start: true }, createdBy: { number: 9, name: '9-cli', sessionId: 'closed-session' }, pending: { since: Date.now(), missed: 1, found: 'deploy', count: 1 } }];
+    await refreshTasks();
     await fake.taskStart('c1');
   });
   await tab.waitForTimeout(400);
@@ -693,29 +771,38 @@ const root = path.resolve(__dirname, '../..');
   await tab.waitForTimeout(500);
   say('once that terminal has closed, the check opens a terminal by itself', await tab.evaluate(() => panels.filter((x) => x.taskId === 'c1').length === 1 && fake.tasks[0].pending === null && fake.answered.at(-1)[1] === 'accept'));
 
-  // A command that keeps failing says so, and the list shows the check with its command.
-  await tab.evaluate(() => {
+  // A command that keeps failing says so, and the Scheduled tasks window shows the check as its sentence.
+  await tab.evaluate(async () => {
     closePanel(panels.find((x) => x.taskId === 'c1'), { confirmed: true });
     document.querySelectorAll('.reminder-card').forEach((c) => c.remove());
     reminderCards.clear();
-    fake.tasks = [{ ...aCheck, id: 'c2', pending: { since: 3, missed: 1, failing: 'zsh: command not found: gh' }, lastCheck: { at: 3, error: 'zsh: command not found: gh' }, lastCheckText: 'today at 10am' }];
-    fake.tasksDue(fake.tasks);
+    fake.tasks = [{ ...aCheck, id: 'c2', pending: { since: 3, missed: 1, failing: 'zsh: command not found: gh' }, lastCheck: { at: 3, error: 'zsh: command not found: gh' }, lastCheckText: 'today at 10am', runs: 'bbb' }];
+    await refreshTasks();
   });
   await tab.waitForTimeout(300);
   const failing = tab.locator('.reminder-card');
-  say('a check whose command keeps failing shows the reason', (await failing.locator('.reminder-prompt.code').innerText()) === 'zsh: command not found: gh' && (await failing.locator('.btn.primary').innerText()) === 'Edit the check', await failing.innerText());
+  say('a check whose command keeps failing shows the reason', (await failing.locator('.check-lines').innerText()) === 'zsh: command not found: gh' && (await failing.locator('.btn.primary').innerText()) === 'Edit the check', await failing.innerText());
   await failing.locator('.btn.primary').click();
   await tab.waitForTimeout(300);
   const checkRow = tab.locator('#tasks-dialog[open] .task-row');
-  say('the Scheduled tasks window lists the check with its command and its state', (await checkRow.locator('.task-prompt.code').innerText()).includes('gh pr checks 12') && (await checkRow.locator('.task-meta').innerText()).includes('Its command keeps failing'), await checkRow.innerText());
+  say('the Scheduled tasks window shows the check as its sentence, with its command, state and dots', (await checkRow.locator('.check-text').innerText()).startsWith('Every 10 minutes, looks for a failed check on pull request 12.') && (await checkRow.locator('.check-cmd').innerText()).includes('gh pr checks 12') && (await checkRow.locator('.task-meta').innerText()).includes('Its command keeps failing') && await checkRow.locator('.run-dots i.bad').count() === 3, await checkRow.innerText());
+  await checkRow.locator('.pick', { hasText: '10 minutes' }).click();
+  const menuShows = await tab.locator('#tasks-dialog .pick-menu').isVisible();
+  await tab.locator('.pick-menu .snooze-item', { hasText: /^hour/ }).click();
+  await tab.waitForTimeout(200);
+  let edited = await tab.evaluate(() => fake.edited);
+  say('a choice in the sentence there is saved straight away', menuShows && edited?.[0] === 'c2' && edited[1].check.every === 60 && edited[1].check.command.startsWith('gh pr checks 12') && edited[1].harness === 'cli', JSON.stringify(edited));
+  await checkRow.locator('.check-ask input').uncheck();
+  await tab.waitForTimeout(200);
+  say('so is Ask me first', await tab.evaluate(() => fake.edited[1].check.start === true));
   await checkRow.locator('.link-btn', { hasText: 'Edit' }).click();
   await tab.locator('.task-edit textarea.code').fill('gh pr checks 13');
-  await tab.locator('.task-edit input[type=number]').first().fill('30');
+  await tab.locator('.task-edit input[placeholder^="a failed check"]').fill('a failed check on pull request 13');
   const scheduleHidden = await tab.evaluate(() => [...document.querySelectorAll('.task-edit .field')].filter((f) => f.querySelector('input[type=time], input[type=date]')).every((f) => f.hidden));
   await tab.locator('.task-edit .btn.primary').click();
   await tab.waitForTimeout(200);
-  const edited = await tab.evaluate(() => fake.edited);
-  say('editing a check saves its command and timer, and shows no schedule fields', scheduleHidden && edited?.[0] === 'c2' && edited[1].check.command === 'gh pr checks 13' && edited[1].check.every === 30 && edited[1].check.start === false, JSON.stringify(edited));
+  edited = await tab.evaluate(() => fake.edited);
+  say('editing a check saves its command and what it looks for, and shows no schedule fields', scheduleHidden && edited?.[0] === 'c2' && edited[1].check.command === 'gh pr checks 13' && edited[1].check.looksFor === 'a failed check on pull request 13' && edited[1].check.every === 60 && edited[1].check.start === true && edited[1].check.tell === true, JSON.stringify(edited));
   await tab.evaluate(() => document.getElementById('tasks-dialog').close());
 
   console.log(problems.length ? problems.join('\n') : 'No errors in the window.');
