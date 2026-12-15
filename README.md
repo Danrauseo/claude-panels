@@ -104,6 +104,8 @@ Panels works best with one harness that knows your work and hands it out to the 
 
 The app draws the questions itself, so answering them costs no tokens. A card on the right is a portrait of your chief of staff. Each answer adds a line to it, and a line that is still missing says what you would gain by filling it in.
 
+Before the first question, Panels checks that Claude Code is on this Mac and signed in, because nothing after it works without both. If something is missing, a step called **First, Claude Code** says which part. It can open Anthropic's page for installing Claude Code, and it can start Claude Code's own sign-in, which opens in your browser. Someone who is already set up never sees this step.
+
 1. **Who it works for.** Your name, your work in a sentence or two, and what to call the harness.
 2. **What it should help with.** You choose as many kinds of work as you like.
 3. **How you work with Claude.** How much you have used Claude Code, and how you feel about handing work over, are two separate questions. The first sets how much it explains. The second sets how often it checks with you.
@@ -111,7 +113,7 @@ The app draws the questions itself, so answering them costs no tokens. A card on
 5. **Let it look around.** You choose which of the folders you already use with Claude it should know about, and how it should learn the way you write: from mail or chat that is connected, from writing you paste, or not yet. Nothing here is chosen for you.
 6. **How it should act.** One sentence made from your answers, with underlined words you can change.
 
-**Set it up** creates the folder, adds it and the folders you chose as harnesses, and opens the chief of staff's first terminal. Claude then reads what you allowed and says what it notices as it goes.
+**Set it up** creates the folder, adds it and the folders you chose as harnesses, and starts the setup in a background terminal. The journey stays on screen and shows what Claude says as it reads what you allowed. **Watch it work** opens that terminal in the drawer if you want to see it.
 
 **What it sets up.** A chief of staff is more than one file of instructions. What it makes follows the work you chose, and all of it is inside its own folder.
 
@@ -123,9 +125,9 @@ The app draws the questions itself, so answering them costs no tokens. A card on
 
 It is told to add no hooks, to change no permission or connector settings, and to schedule nothing, because those act without you seeing each time. These limits are instructions to Claude. Panels does not enforce them, and whether a write asks you first depends on that terminal's permission mode.
 
-**How you approve it.** Before it makes anything, a page titled "What I will set up" lists every file and folder with a line on what each is for. You can approve it or say what to change, and the page comes back. Your answer about handing work over then decides how much more you see. If you like to see each step, each file opens as its own page. If you want the decisions that matter, you see the plan and its instructions. If you want it to get on with it, you see the plan only. At the end a result lists everything it made, and it offers three first things to try, each as a button.
+**How you approve it.** Before it makes anything, a page titled "What I will set up" lists every file and folder with a line on what each is for. You can approve it or say what to change, and the page comes back. Your answer about handing work over then decides how much more you see. If you like to see each step, each file opens as its own page. If you want the decisions that matter, you see the plan and its instructions. If you want it to get on with it, you see the plan only. **When it is ready.** The journey ends on a screen that lists everything it made, and you can open any of it from there. **Get started** opens a new terminal for your chief of staff. It is a new session, so it starts under the instructions that were just written, and it opens with a short welcome and three first things to try, each as a button. The setup session stays in the background. **Edit further**, the quiet button beside it, brings that session to the screen if you want to change what it made.
 
-Claude Code asks once whether a new folder can be trusted, and it asks in the terminal. When that happens the journey steps aside and says what the question is. The answer is yours.
+Claude Code asks once whether a new folder can be trusted, and it asks in the terminal. When that happens the journey opens that terminal in the drawer and says what the question is. The answer is yours.
 
 What the journey cannot do: it cannot sign in for you, it only knows a short list of well-known services, and it cannot see services you use in a browser. Reading your mail or chat to learn how you write is part of the first session, so it uses your Claude plan and the messages go to Claude as they would in any session.
 

@@ -3637,7 +3637,7 @@ function itemSummary(item) {
 function drawDock() {
   const seen = (p) => visiblePanels().includes(p) || p === peeked;
   // During the journey the terminals are covered, so the card sits over the window.
-  const useBody = (journeyOpen() && !journeyEl.hidden) || view !== 'grid' || !focused || !seen(focused);
+  const useBody = journeyOpen() || view !== 'grid' || !focused || !seen(focused);
   // A prompt or a result from the terminal you are using is already in front of you, so it gets no card.
   // The chief of staff's first question is the exception: its replies are the first things to try.
   const own = (i) => (i.kind === 'prompt' || i.kind === 'result' || i.kind === 'wait') && i.panel === focused && !useBody && !(i.kind === 'wait' && i.panel.welcome && i.wait.replies.length);
@@ -5752,7 +5752,9 @@ function checkFields(c, field, input) {
 const journeyEl = document.getElementById('journey');
 const journeyMain = document.getElementById('journey-main');
 const journeyCard = document.getElementById('journey-card');
-const JOURNEY_STEPS = ['begin', 'you', 'help', 'work', 'reach', 'look', 'act', 'meet'];
+const JOURNEY_STEPS = ['begin', 'ready', 'you', 'help', 'work', 'reach', 'look', 'act', 'meet', 'done'];
+const JOURNEY_QUESTIONS = ['you', 'help', 'work', 'reach', 'look', 'act']; // the steps that have a dot
+const CLAUDE_CODE_PAGE = 'https://code.claude.com/docs/en/setup';
 const CONNECTORS_PAGE = 'https://claude.ai/settings/connectors';
 let journey = null; // { step, a, reach, sessions, shown, error, busy, panel, feed }
 
@@ -5763,23 +5765,41 @@ async function openJourney() {
   if (journey) return;
   const a = PanelsJourney.blank();
   a.folder = `${settings.home}/${a.harness}`;
-  journey = { step: 0, a, reach: null, sessions: [], shown: {}, error: '', busy: '', panel: null, feed: [], folderChosen: false };
+  journey = { step: 0, a, ready: null, reach: null, sessions: [], shown: {}, error: '', busy: '', panel: null, feed: [], folderChosen: false };
   journeyEl.hidden = false;
   drawJourney();
+  // Ask about Claude Code while the first screen is read, so Begin does not have to wait for it.
+  checkReady();
   journey.sessions = await api.listSessions();
 }
 
+// Whether Claude Code is on this Mac and signed in. Nothing after the first screen works without both.
+async function checkReady() {
+  let ready;
+  try {
+    ready = await api.journeyReady();
+  } catch {
+    ready = { installed: true, signedIn: null };
+  }
+  if (!journey) return null;
+  journey.ready = ready;
+  if (journeyStep() === 'ready') drawJourney();
+  return ready;
+}
+// When the app cannot tell, it does not stand in the way.
+const claudeReady = () => !journey.ready || (journey.ready.installed && journey.ready.signedIn !== false);
+
 function closeJourney() {
   if (!journey) return;
-  const panel = journey.panel;
+  // The setup session stays in the background. It comes to the screen only if the user asks for it.
+  if (journey.panel && peeked === journey.panel) hidePeek(false);
   journey = null;
   journeyEl.hidden = true;
   document.querySelectorAll('.pick-menu').forEach((m) => m.remove());
   if (!settings.journeyDone) saveSettings({ journeyDone: true });
   updateJourneyButton();
   drawDock();
-  if (panel && panels.includes(panel)) showPanel(panel);
-  else setFocus(focused);
+  setFocus(focused);
 }
 
 // The empty window offers the journey until a chief of staff has been set up.
@@ -5788,7 +5808,10 @@ function updateJourneyButton() {
 }
 
 function journeyGo(step) {
+  const back = step < journey.step;
   journey.step = Math.max(0, Math.min(JOURNEY_STEPS.length - 1, step));
+  // The step about Claude Code only shows when something is missing.
+  if (journeyStep() === 'ready' && claudeReady()) journey.step += back ? -1 : 1;
   journey.error = '';
   // The portrait marks what this step adds, so remember how it stood when the step began.
   journey.shown = Object.fromEntries(journeyFacts().map(([k, v]) => [k, v]));
@@ -5822,7 +5845,7 @@ function harnessNameFor(dir) {
 
 function drawPortrait() {
   const step = journeyStep();
-  journeyCard.hidden = step === 'begin';
+  journeyCard.hidden = step === 'begin' || step === 'ready';
   if (journeyCard.hidden) return;
   const a = journey.a;
   const title = el('h2', null, a.name.trim() ? `${a.name.trim()}'s chief of staff` : 'Your chief of staff');
@@ -5843,7 +5866,9 @@ function drawJourney() {
   const add = (...nodes) => parts.push(...nodes);
   const dots = el('div', 'journey-steps');
   // One dot for each question. The first screen and the last have no question of their own.
-  for (let i = 1; i <= 6; i++) dots.append(el('i', step === 'meet' || i < journey.step ? 'done' : i === journey.step ? 'now' : ''));
+  const at = JOURNEY_QUESTIONS.indexOf(step);
+  const after = step === 'meet' || step === 'done';
+  JOURNEY_QUESTIONS.forEach((_, i) => dots.append(el('i', after || (at >= 0 && i < at) ? 'done' : i === at ? 'now' : '')));
   add(dots);
 
   const row = (label, note, { on = false, right = null, click = null } = {}) => {
@@ -5890,6 +5915,46 @@ function drawJourney() {
       el('p', null, 'Panels works best with one harness that knows your work and hands it out to the rest. This sets one up around you. It takes about five minutes, and you see what it will make before it makes anything.')
     );
     main[0] = 'Begin';
+    // Begin waits for the answer about Claude Code, if it has not come yet.
+    main[1] = async () => {
+      if (!journey.ready) {
+        journey.busy = 'check';
+        drawJourney();
+        await checkReady();
+        if (!journey) return;
+        journey.busy = '';
+      }
+      journeyGo(journey.step + 1);
+    };
+  } else if (step === 'ready') {
+    const r = journey.ready;
+    add(el('h1', null, 'First, Claude Code'), el('p', null, 'Panels runs Claude Code in every terminal, so it has to be on this Mac and signed in to your Claude account.'));
+    const button = (label, run, busyKey) => {
+      const b = el('button', 'btn', journey.busy === busyKey ? 'Waiting for you' : label);
+      b.type = 'button';
+      b.disabled = Boolean(journey.busy);
+      b.addEventListener('click', run);
+      return b;
+    };
+    const install = button('Open the page', () => api.openFile(CLAUDE_CODE_PAGE));
+    const signIn = button('Sign in', claudeSignIn, 'signin');
+    add(
+      rows(
+        r.installed ? row('Claude Code is installed', '', { on: true }) : row('Claude Code is not on this Mac', "Install it from Anthropic's page, then check again.", { right: install }),
+        r.signedIn ? row('You are signed in', '', { on: true }) : row('You are not signed in', r.installed ? 'Sign in opens the page in your browser, and you sign in there.' : 'You can sign in once Claude Code is installed.', { right: r.installed ? signIn : el('span', 'tick') })
+      )
+    );
+    main[1] = async () => {
+      journey.busy = 'check';
+      drawJourney();
+      await checkReady();
+      if (!journey) return;
+      journey.busy = '';
+      if (claudeReady()) return journeyGo(journey.step + 1);
+      journey.error = journey.ready.installed ? 'Claude Code is not signed in yet.' : 'Panels still cannot find Claude Code.';
+      drawJourney();
+    };
+    main[0] = 'Check again';
   } else if (step === 'you') {
     add(el('h1', null, 'Who is it working for?'), el('p', null, 'It reads this every time it starts, so say what would help a new assistant on their first day.'));
     add(el('div', 'journey-label', 'Your name'), field('input', a.name, 'Sam', (v) => (a.name = v)));
@@ -6024,23 +6089,42 @@ function drawJourney() {
     add(el('div', 'journey-note', `Set it up creates ${tildePath(a.folder)} and opens its first terminal there. Claude then shows you every file and folder it will make, and makes none of them before you approve.`));
     main = ['Set it up', startChief];
   } else if (step === 'meet') {
-    add(el('h1', null, 'Getting to know you'), el('p', null, 'It is reading now, in its own terminal. When it knows what to set up, the plan opens here as a page. It makes nothing before you approve that page.'));
+    add(el('h1', null, 'Getting to know you'), el('p', null, 'It is reading now, in a terminal of its own in the background. When it knows what to set up, the plan opens here as a page. It makes nothing before you approve that page.'));
     const feed = el('div', 'journey-feed');
     feed.id = 'journey-feed';
     add(feed);
-    main = ['Watch it work', revealChief];
+    main = null;
+    links.length = 0;
+    links.push(['Watch it work', peekChief]);
+  } else if (step === 'done') {
+    // The work is finished. The orange button starts using it. The way back into the setup is quiet.
+    const made = journey.panel?.result?.made || [];
+    add(el('h1', null, `${a.name.trim() ? `${a.name.trim()}'s` : 'Your'} chief of staff is ready`));
+    add(el('p', null, made.length ? `It made these in ${tildePath(a.folder)}. Click one to read it.` : `It is set up in ${tildePath(a.folder)}.`));
+    if (made.length) add(rows(...made.map((m) => row(m.name, m.path ? tildePath(m.path) : '', { right: el('span', 'tick'), click: () => openMade(journey.panel, m) }))));
+    main = ['Get started', getStarted];
     links.length = 0;
   }
 
   if (journey.error) add(el('div', 'journey-error', journey.error));
   const foot = el('div', 'journey-foot');
-  const go = el('button', 'btn primary');
-  go.type = 'button';
-  go.id = 'journey-go';
-  go.append(main[0], el('kbd', null, '⏎'));
-  go.disabled = Boolean(journey.busy);
-  go.addEventListener('click', main[1]);
-  foot.append(go);
+  if (main) {
+    const go = el('button', 'btn primary');
+    go.type = 'button';
+    go.id = 'journey-go';
+    go.append(main[0], el('kbd', null, '⏎'));
+    go.disabled = Boolean(journey.busy);
+    go.addEventListener('click', main[1]);
+    foot.append(go);
+  }
+  if (step === 'done') {
+    const edit = el('button', 'btn quiet', 'Edit further');
+    edit.type = 'button';
+    edit.id = 'journey-edit';
+    edit.title = 'Opens the terminal that set it up, so you can tell it what to change';
+    edit.addEventListener('click', editFurther);
+    foot.append(edit);
+  }
   for (const [label, run] of links) {
     const link = el('button', 'link-btn', label);
     link.type = 'button';
@@ -6126,9 +6210,11 @@ async function startChief() {
       folders.push({ name: known.name, path: dir });
     }
     await saveSettings({ chief: name, journeyDone: true });
-    const panel = addPanel();
-    panel.welcome = true; // its first question shows as a card, though its terminal is in front
-    await launch(panel, folder, { title: 'Chief of staff', harnessName: name, firstMessage: PanelsJourney.buildBrief(a, { folders, reach: reachRowsNow() }) });
+    // The setup runs in a background terminal. The journey is what the user looks at until it is done.
+    const panel = addPanel(undefined, { quiet: true, inBackground: true });
+    journey.folder = folder;
+    journey.harness = name;
+    await launch(panel, folder, { title: 'Setting up your chief of staff', harnessName: name, firstMessage: PanelsJourney.buildBrief(a, { folders, reach: reachRowsNow() }) });
     if (panel.ptyId === null) {
       closePanel(panel, { confirmed: true });
       throw new Error('The new terminal could not start Claude.');
@@ -6153,8 +6239,9 @@ function sweepJourney() {
   if (!panels.includes(p)) return closeJourney();
   // Claude Code asks once whether a new folder can be trusted, and it asks in the terminal. The journey
   // covers the terminal, so it steps aside and says what the question is. The answer is the user's.
-  if (!journey.revealed && /one you trust\?|I trust this folder/i.test(screenText(p))) {
-    revealChief();
+  if (!journey.trustAsked && /one you trust\?|I trust this folder/i.test(screenText(p))) {
+    journey.trustAsked = true;
+    peekChief();
     const why = journey.madeFolder ? `Panels made ${tildePath(p.cwd)} a moment ago, and it is empty.` : `It is asking about ${tildePath(p.cwd)}.`;
     showNotice('Claude Code is asking about the folder', `It asks this once for each new folder. ${why} Answer in the terminal, and the setup carries on from there.`, 60000);
   }
@@ -6164,24 +6251,69 @@ function sweepJourney() {
     journey.feed = journey.feed.slice(-4);
     drawJourneyFeed();
   }
-  // Each page it shows opens by itself: first what it will set up, then what it has written. The journey
-  // ends when the setup is finished, which is when its result or its first question arrives.
+  // Each page it shows opens by itself: first what it will set up, then what it has written. The setup is
+  // finished when its result arrives. If it never shows one, it is finished once a page has been approved
+  // and its terminal has been still for a while with nothing left to answer.
+  if (journeyStep() !== 'meet') return;
   const draft = drafts.find((d) => d.panel === p);
   if (draft && journey.draftSeen !== draft.id) {
     journey.draftSeen = draft.id;
     openReview('d' + draft.id);
-  } else if (!draft && !reviewDialog.open && (results.some((r) => r.panel === p) || waits.some((w) => w.panel === p))) {
-    closeJourney();
+    return;
+  }
+  const busy = draft || reviewDialog.open || p.prompt || p.lightState === 'working';
+  if (busy || !journey.draftSeen) journey.stillSince = 0;
+  else journey.stillSince ||= Date.now();
+  if (!draft && !reviewDialog.open && (results.some((r) => r.panel === p) || (journey.stillSince && Date.now() - journey.stillSince > JOURNEY_STILL_MS))) {
+    if (peeked === p) hidePeek(false);
+    // The last screen lists what it made, so its result does not also show as a card.
+    const shown = results.findIndex((r) => r.panel === p);
+    if (shown >= 0) results.splice(shown, 1);
+    journeyGo(JOURNEY_STEPS.indexOf('done'));
   }
 }
+const JOURNEY_STILL_MS = 20000;
 
-// Shows the chief of staff's terminal while it works. The journey stays alive behind it, so the page
-// with its instructions still opens by itself.
-function revealChief() {
-  if (!journey?.panel) return;
-  journey.revealed = true;
-  journeyEl.hidden = true;
-  showPanel(journey.panel);
+// Get started: a new terminal in the chief of staff's harness, in front. It is a new session, so it runs
+// under the instructions that were just written. The setup session stays in the background.
+async function getStarted() {
+  const { a, folder, harness } = journey;
+  closeJourney();
+  const panel = addPanel();
+  panel.welcome = true; // its first question shows as a card, though its terminal is in front
+  await launch(panel, folder, { title: 'Chief of staff', harnessName: harness, firstMessage: PanelsJourney.firstHello(a) });
+  saveWorkspace();
+}
+
+// Edit further: the setup session comes to the screen, so the user can tell it what to change.
+function editFurther() {
+  const panel = journey.panel;
+  closeJourney();
+  if (panel && panels.includes(panel)) setBackground(panel, false, { focus: true });
+}
+
+// Starts Claude Code's own sign-in and then looks again.
+async function claudeSignIn() {
+  journey.busy = 'signin';
+  journey.error = '';
+  drawJourney();
+  try {
+    await api.journeyClaudeSignIn();
+  } catch {
+    // Looking again says whether it worked.
+  }
+  await checkReady();
+  if (!journey) return;
+  journey.busy = '';
+  if (claudeReady()) return journeyGo(journey.step + 1);
+  journey.error = 'Claude Code is still not signed in. If the browser did not finish it, open a terminal with ⌘N, sign in there, and then check again.';
+  drawJourney();
+}
+
+// Shows the setup session in the drawer for background terminals, over the lower part of the journey.
+// The journey carries on behind it, so each page still opens by itself.
+function peekChief() {
+  if (journey?.panel && panels.includes(journey.panel)) showPeek(journey.panel);
 }
 
 // The text on a terminal's screen, even if it has been scrolled up.
