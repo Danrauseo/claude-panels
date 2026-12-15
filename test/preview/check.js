@@ -961,6 +961,15 @@ const root = path.resolve(__dirname, '../..');
   const planAnswer = await planPage;
   await tab.waitForTimeout(1500);
   say('approving the plan moves to the third stage, and the journey stays open', planAnswer.answer?.action === 'Set it up' && await tab.evaluate(() => journey !== null && !journeyEl.hidden && document.querySelectorAll('.journey-stage.done').length === 2 && document.querySelector('.journey-stage.now').children[1].innerText === 'Setting it up'));
+  await tab.evaluate(() => (fake.activity[journey.panel.sessionId] = { working: true, line: '', tools: [{ label: 'Files', detail: 'Read 1 · changed 2', commands: [], open: false }] }));
+  await tab.waitForTimeout(3200);
+  await tab.evaluate(() => {
+    // Nothing said yet in this stage, and an earlier stop that was put right.
+    journey.feed = [];
+    journey.nudged = Date.now();
+    drawJourneyStages();
+  });
+  say('while it makes things without saying anything, the stage says so and shows what its tools have done', (await tab.evaluate(() => document.querySelector('.journey-stage.now').innerText.replace(/\n+/g, ' | '))) === 'Setting it up | It is making what you approved. | Files: Read 1 · changed 2');
   const chiefDraft = showPage('jd', 'Your chief of staff', 'Create it');
   await tab.waitForTimeout(1500);
   say('the instructions then open as the next page', await tab.locator('#review-dialog[open]').count() === 1 && (await tab.locator('#review-dialog .review-title').innerText()) === 'Your chief of staff');
@@ -1175,6 +1184,73 @@ const root = path.resolve(__dirname, '../..');
   await tab.locator('#journey-edit').click();
   await tab.waitForTimeout(400);
   say('Edit further brings the setup session to the screen', await tab.evaluate(() => journey === null && journeyEl.hidden && setup2.inBackground === false && focused === setup2 && visiblePanels().includes(setup2)));
+
+  // What a real first run showed on 15 December 2026: Claude Code offers its fullscreen display while the
+  // first message is already running, and answering it cut that message short.
+  await tab.evaluate(async () => {
+    for (const p of [...panels]) closePanel(p, { confirmed: true });
+    fake.folderIsNew = false;
+    fake.activity = {};
+    await saveSettings({ chief: '', journeyDone: false, classicDisplay: false });
+    await openJourney();
+    Object.assign(journey.a, { name: 'Sam', harness: 'chief3', folder: '/Users/sam/chief3', help: ['plan'] });
+    await startChief();
+    fake.writes.length = 0;
+  });
+  const chiefScreen = (text) => tab.evaluate(async (text) => { journey.panel.term.write('\x1b[2J\x1b[H' + text.replace(/\n/g, '\r\n')); await new Promise((r) => setTimeout(r, 1400)); }, text);
+  const chiefKeys = () => tab.evaluate(() => fake.writes.filter(([id]) => id === journey.panel.ptyId).map(([, d]) => d));
+  const stageNow = () => tab.evaluate(() => document.querySelector('.journey-stage.now')?.innerText.replace(/\n+/g, ' | ') || '');
+  say('before Claude has said anything, the first stage says what is happening', (await stageNow()) === 'Getting to know your work | Claude Code is starting in its folder.', await stageNow());
+  await chiefScreen('  first piece of work in a new terminal.\n' + '─'.repeat(60) + '\n  Try the new fullscreen renderer?\n  · Flicker-free output: no more flashing during long responses\n  · Selected text auto-copies to your clipboard\n  > 1. Yes, try it\n    2. Not now\n  enter to confirm · esc to cancel\n· Contemplating…');
+  say("Claude Code's offer of its fullscreen display is answered from the app's own setting, and not shown", (await chiefKeys()).join('|') === '\r' && await tab.locator('.journey-ask').count() === 0, JSON.stringify(await chiefKeys()));
+  // Claude is now at its prompt with nothing running. After a while the app asks it once to carry on.
+  await chiefScreen('─'.repeat(60) + '\n> \n' + '─'.repeat(60) + '\n  auto mode on');
+  const early = await stageNow();
+  await tab.evaluate(() => {
+    fake.writes.length = 0;
+    journey.quietSince = Date.now() - 20000;
+    scanApprovals();
+  });
+  await tab.waitForTimeout(400);
+  say('a first message that was cut short is noticed, and Claude is asked once to carry on', early === 'Getting to know your work | It is reading your answers.' && (await chiefKeys())[0] === 'Carry on with the setup from your first message.' && (await stageNow()) === 'Getting to know your work | It had stopped, so Panels has asked it to carry on.', JSON.stringify([early, await chiefKeys(), await stageNow()]));
+  await tab.evaluate(() => {
+    fake.writes.length = 0;
+    journey.quietSince = Date.now() - 20000;
+    scanApprovals();
+  });
+  say('it is not asked a second time while that is still fresh', (await chiefKeys()).length === 0);
+  // While Claude is working, a still screen is not taken for a stop.
+  const busyRun = await tab.evaluate(async () => {
+    const stage = [...document.querySelectorAll('.journey-stage')];
+    journey.nudged = 0;
+    journey.panel.term.write('\x1b[2J\x1b[H· Contemplating… (esc to interrupt)\r\n');
+    await new Promise((r) => setTimeout(r, 300));
+    journey.quietSince = Date.now() - 60000;
+    scanApprovals();
+    journey.lastScreen = screenText(journey.panel);
+    journey.quietSince = Date.now() - 60000;
+    scanApprovals();
+    return { writes: fake.writes.length, stages: stage.length };
+  });
+  say('a still screen is not taken for a stop while Claude is working', busyRun.writes === 0);
+  // What Claude asks through Panels shows under the step it is on, and not also at the bottom right.
+  await tab.evaluate(() => fake.data(journey.panel.ptyId, ['\x1b[2J\x1b[H', '─'.repeat(60), ' Read file', '', '   /Users/sam/chief3/notes.md', '', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No, and tell Claude what to do differently (esc)', '', ' Esc to cancel', ''].join('\r\n')));
+  await tab.waitForTimeout(1500);
+  const askedHere = await tab.evaluate(() => ({ under: document.querySelector('.journey-stage.now .journey-ask')?.innerText.replace(/\n+/g, ' | ') || '', dock: document.querySelector('.dock') ? document.querySelector('.dock').innerText : '', prompt: Boolean(journey.panel.prompt) }));
+  say("Claude's question shows once, under the step it is on, and not also at the bottom right", askedHere.prompt && askedHere.under.includes('Yes') && askedHere.under.includes('No') && askedHere.dock === '', JSON.stringify(askedHere));
+  await tab.locator('.journey-stage.now .journey-ask .btn.primary').click();
+  await tab.waitForTimeout(200);
+  say('answering it there answers it in the terminal', await tab.evaluate(() => fake.writes.some(([id, d]) => id === journey.panel.ptyId && d === '1')));
+  // If asking it to carry on does not start it, the journey says so and offers its terminal.
+  await chiefScreen('─'.repeat(60) + '\n> \n' + '─'.repeat(60) + '\n  auto mode on');
+  await tab.evaluate(() => {
+    journey.nudged = Date.now() - 60000;
+    journey.quietSince = Date.now() - 60000;
+    scanApprovals();
+  });
+  await tab.waitForTimeout(300);
+  say('if it still has not started, the journey says the setup stopped and offers its terminal', (await stageNow()).startsWith('Getting to know your work | The setup stopped before it finished. | Claude is at its prompt and has not carried on.') && await tab.locator('.journey-ask .btn', { hasText: 'Show its terminal' }).count() === 1, await stageNow());
+  await tab.evaluate(() => closeJourney());
 
   console.log(problems.length ? problems.join('\n') : 'No errors in the window.');
   await browser.close();

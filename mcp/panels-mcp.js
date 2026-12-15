@@ -449,7 +449,8 @@ function ago(ms) {
 
 // Finds a session file whose name starts with a short id from find_expert.
 function fileByIdPrefix(prefix) {
-  const root = path.join(os.homedir(), '.claude', 'projects');
+  // Claude Code keeps its sessions under its own folder, which CLAUDE_CONFIG_DIR can move.
+  const root = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
   for (const dir of fs.existsSync(root) ? fs.readdirSync(root) : []) {
     let names = [];
     try {

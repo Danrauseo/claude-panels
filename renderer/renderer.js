@@ -3642,7 +3642,9 @@ function drawDock() {
   // A prompt or a result from the terminal you are using is already in front of you, so it gets no card.
   // The chief of staff's first question is the exception: its replies are the first things to try.
   const own = (i) => (i.kind === 'prompt' || i.kind === 'result' || i.kind === 'wait') && i.panel === focused && !useBody && !(i.kind === 'wait' && i.panel.welcome && i.wait.replies.length);
-  const items = reviewDialog.open ? [] : reviewItems().filter((i) => !own(i));
+  // While the journey is open, what its own terminals ask shows under the step it is on, not also here.
+  const inJourney = (i) => journeyOpen() && (i.panel === journey.panel || i.panel === journey.setupPanel);
+  const items = reviewDialog.open ? [] : reviewItems().filter((i) => !own(i) && !inJourney(i));
   if (!items.length) {
     dock.remove();
     attention.sig = '';
@@ -6294,8 +6296,10 @@ function sweepJourney() {
   const p = journey.panel;
   if (!panels.includes(p)) return closeJourney();
   if (journeyStep() !== 'meet') return;
-  const before = JSON.stringify([journey.trust, journey.stopped, journeyStage(), setupSig()]);
-  watchSetup(p);
+  const sig = () => JSON.stringify([journey.trust, journey.stopped, journeyStage(), setupSig(), journeyStatus(), p.prompt?.key, (p.activity?.tools || []).map((t) => t.detail)]);
+  const before = sig();
+  const seen = watchSetup(p);
+  watchFirstMessage(p, seen);
   // Claude Code asks once whether a new folder can be trusted. The journey asks it here, in its own window,
   // and sends the keys for whichever answer the user chooses. The answer is theirs.
   const rows = screenText(p).split('\n');
@@ -6321,7 +6325,7 @@ function sweepJourney() {
     openReview('d' + draft.id);
   }
   journey.reading = Boolean(draft);
-  if (before !== JSON.stringify([journey.trust, journey.stopped, journeyStage(), setupSig()])) drawJourneyStages();
+  if (before !== sig()) drawJourneyStages();
   if (draft) return;
   const busy = reviewDialog.open || p.prompt || p.lightState === 'working';
   if (busy || !journey.draftSeen) journey.stillSince = 0;
@@ -6332,6 +6336,39 @@ function sweepJourney() {
     if (shown >= 0) results.splice(shown, 1);
     journeyGo(JOURNEY_STEPS.indexOf('done'));
   }
+}
+
+// Answering one of Claude Code's own questions can cut short the first message, which was already running
+// behind it. Claude then sits at its prompt with nothing to do, and the setup would wait for ever. So when
+// its screen has been still at the prompt for a while, before any plan has been shown, the app asks it once
+// to carry on. If that does not start it, the journey says so and offers its terminal.
+const SETUP_QUIET_MS = 12000;
+function watchFirstMessage(p, screen) {
+  const text = screenText(p);
+  if (text !== journey.lastScreen) {
+    journey.lastScreen = text;
+    journey.quietSince = Date.now();
+  }
+  if (screen?.kind === 'session' || sessionStarted(p)) journey.sessionSeen ||= Date.now();
+  const busy = p.lightState === 'working' || PanelsJourney.looksBusy(text.split('\n'));
+  const waiting = Boolean(journey.pages || journey.trust || journey.screen || p.prompt || drafts.some((d) => d.panel === p));
+  if (!journey.sessionSeen || busy || waiting || !p.running) return;
+  const quiet = Date.now() - journey.quietSince;
+  if (!journey.nudged && quiet > SETUP_QUIET_MS) {
+    journey.nudged = Date.now();
+    journey.quietSince = Date.now();
+    sendToTerminal(p, 'Carry on with the setup from your first message.');
+  } else if (journey.nudged && quiet > 2 * SETUP_QUIET_MS) {
+    journey.stalled = true;
+  }
+}
+
+// What to say under the first stage while Claude has not said anything yet.
+function journeyStatus() {
+  if (journey.stalled) return 'stalled';
+  if (journey.nudged) return 'It had stopped, so Panels has asked it to carry on.';
+  if (!journey.sessionSeen) return 'Claude Code is starting in its folder.';
+  return Date.now() - journey.sessionSeen > 15000 ? 'It is reading your answers. The first reply can take a minute.' : 'It is reading your answers.';
 }
 
 // Which of the three stages the setup is in: reading, showing its plan, or making what was approved.
@@ -6352,15 +6389,24 @@ function drawJourneyStages() {
       const stage = el('div', 'journey-stage' + (i < at ? ' done' : i === at ? ' now' : ''));
       stage.append(i < at ? el('span', 'tick', '✓') : i === at && !journey.stopped ? stateMark('working') : el('span', 'dot'), el('span', null, label));
       if (i !== at) return stage;
+      // What Claude asks through Panels, such as leave to use a tool, shows here as the card it would be.
+      const asked = journey.answeredForYou ? null : attentionItems().find((it) => it.panel === p && it.kind === 'prompt');
       if (journey.trust) stage.append(trustQuestion(p));
-      else if (journey.screen) {
+      else if (asked) {
+        const block = el('div', 'journey-ask');
+        block.append(itemSummary(asked), choiceButtons(asked, false));
+        stage.append(block);
+      } else if (journey.screen) {
         const block = setupBlock(p, { show: editFurther, redraw: drawJourneyStages });
         block.style.gridColumn = '2';
         stage.append(block);
-      } else if (journey.stopped) stage.append(stoppedNote(p));
+      } else if (journey.stopped || journey.stalled) stage.append(stoppedNote(p));
       else {
         const said = el('div', 'journey-said');
-        const lines = at === 1 ? ['The plan is open for you to read.'] : journey.feed.length ? journey.feed : ['Starting its first session.'];
+        // What Claude last said. Before it has said anything, what the app can see: where the setup is,
+        // and what its tools have done so far, such as how many files it has read.
+        const doing = (p.activity?.tools || []).map((t) => `${t.label}: ${t.detail}`).slice(-2);
+        const lines = at === 1 ? ['The plan is open for you to read.'] : journey.feed.length ? journey.feed : [at === 2 ? 'It is making what you approved.' : journeyStatus(), ...doing];
         said.append(...lines.map((l) => el('span', null, l)));
         stage.append(said);
       }
@@ -6405,7 +6451,7 @@ function trustQuestion(p) {
 function stoppedNote(p) {
   const box = el('div', 'journey-ask');
   box.append('The setup stopped before it finished.');
-  box.append(el('small', null, 'Claude is no longer running in its terminal. That happens if the folder was not trusted, or if Claude Code closed.'));
+  box.append(el('small', null, journey.stopped ? 'Claude is no longer running in its terminal. That happens if the folder was not trusted, or if Claude Code closed.' : 'Claude is at its prompt and has not carried on. Its terminal shows where it stopped.'));
   const buttons = el('div', 'reminder-buttons');
   const show = el('button', 'btn', 'Show its terminal');
   const close = el('button', 'btn', 'Close the setup');
@@ -6473,7 +6519,16 @@ function watchSetup(p) {
     journey.themed = id;
     api.write(p.ptyId, screen.keys);
   }
-  journey.screen = screen && screen.kind !== 'session' && screen.kind !== 'theme' ? screen : null;
+  // The fullscreen display is the app's own setting, in Settings, so the app answers Claude Code's offer.
+  if (screen?.kind === 'display' && journey.displayed !== id) {
+    journey.displayed = id;
+    api.write(p.ptyId, settings.classicDisplay ? screen.no : screen.yes);
+  }
+  // A screen the app answers by itself is not also shown as a question.
+  journey.answeredForYou = screen?.kind === 'theme' || screen?.kind === 'display';
+  const own = screen && !['session', 'theme', 'display'].includes(screen.kind);
+  // A question that Panels already reads as a card, such as a permission prompt, is shown as that card.
+  journey.screen = own && !p.prompt ? screen : null;
   return screen;
 }
 const setupSig = () => JSON.stringify([journey.screen?.id, journey.screen?.kind, journey.screen?.status, journey.sent?.label, Boolean(journey.setupPanel)]);
