@@ -77,6 +77,7 @@ test('the portrait says what is missing until it is filled in', () => {
     Checks: 'with you only before something that cannot be undone',
     'Can reach': 'Gmail',
     'Hands work to': 'cli and board-pack',
+    Keeps: 'a journal, your open promises, a guide to how you write and your drafts',
     Writes: 'in your style, learnt from your sent mail',
   });
 });
@@ -87,14 +88,45 @@ test('skill and confidence are separate answers, and each changes one part of ho
   assert.deepEqual(parts({ ...J.blank(), skill: 'builder', confidence: 'steps' }).slice(0, 2), ['very little', 'at each step']);
 });
 
-test('the brief gives Claude the answers, and asks for approval before anything is saved', () => {
+test('what it sets up follows the work that was chosen, and all of it is inside its own folder', () => {
+  const paths = (j, o) => J.layout(j, o).map((i) => i.path);
+  assert.deepEqual(paths(J.blank()), ['CLAUDE.md', 'journal/']);
+  assert.deepEqual(paths({ ...J.blank(), help: ['promises'] }), ['CLAUDE.md', 'journal/', 'commitments.md', 'commitments-done.md']);
+  assert.deepEqual(paths({ ...J.blank(), help: ['plan'] }).slice(2), ['.claude/skills/start-of-day/SKILL.md', '.claude/skills/end-of-day/SKILL.md']);
+  assert.deepEqual(paths({ ...J.blank(), help: ['voice'], style: 'paste' }).slice(2), ['voice.md', 'drafts/']);
+  assert.deepEqual(paths({ ...J.blank(), help: ['voice'] }, { learnsStyle: false }).slice(2), ['drafts/'], 'no guide to their writing when there is nothing to learn it from');
+  const people = J.layout({ ...J.blank(), help: ['people'] }).find((i) => i.path === 'people/');
+  assert.match(people.what, /private/);
+  const all = paths({ ...J.blank(), help: J.HELP.map((h) => h.id), style: 'mail' });
+  assert.ok(all.every((p) => !p.startsWith('/') && !p.startsWith('~') && !p.includes('..')), 'nothing outside the folder');
+  assert.ok(!all.some((p) => /hooks|settings/.test(p)), 'no hooks and no settings');
+});
+
+test('the brief gives Claude the answers, a plan to show first, and the limits', () => {
   const j = { ...J.blank(), name: 'Sam', work: 'I run operations at a housing charity', help: ['promises', 'voice'], helpOther: 'chase suppliers', skill: 'new', confidence: 'decisions', style: 'mail', never: 'email the board' };
   const brief = J.buildBrief(j, { folders: [{ name: 'cli', path: '/u/sam/cli' }], reach: J.reachRows(j.help, connectors, []) });
-  for (const part of ['set up a chief of staff for Sam', 'I run operations at a housing charity', 'Keep track of what I have promised; Draft messages and documents in my voice; chase suppliers', 'They are new to Claude Code', 'Show them the decisions that matter', 'Never do this without asking: email the board', 'What you can reach: Gmail', 'cli (/u/sam/cli)', 'with the Gmail connector. Only read.', 'show_draft', '"Create it"', 'Worth splitting', 'Also save voice.md', 'Also create commitments.md', 'needs_user']) {
+  for (const part of [
+    'set up a chief of staff for Sam', 'make nothing before they approve it', 'I run operations at a housing charity',
+    'Keep track of what I have promised; Draft messages and documents in my voice; chase suppliers', 'They are new to Claude Code', 'Show them the decisions that matter',
+    'Never do this without asking: email the board', 'What you can reach: Gmail', 'cli (/u/sam/cli)', 'with the Gmail connector. Only read.',
+    'Make files and folders only inside this folder', 'Add no hooks', 'Use no other connector',
+    '"What I will set up"', '"Set it up"', '- journal/:', '- commitments.md:', '- commitments-done.md:', '- voice.md:', '- drafts/:',
+    '"Your chief of staff"', '"Create it"', 'Worth splitting', 'show_result', 'needs_user',
+  ]) {
     assert.ok(brief.includes(part), `the brief should include: ${part}`);
   }
-  assert.ok(brief.length < 6000, 'it fits in a first message');
+  assert.ok(brief.indexOf('"What I will set up"') < brief.indexOf('"Your chief of staff"'), 'the plan comes before anything is written');
+  assert.ok(!brief.includes('start-of-day') && !brief.includes('people/'), 'nothing for work that was not chosen');
+  assert.ok(brief.length < 8000, 'it fits in a first message');
   assert.ok(!/[—–]/.test(brief));
+});
+
+test('how much is shown after the plan follows the confidence answer', () => {
+  const brief = (confidence) => J.buildBrief({ ...J.blank(), name: 'Sam', help: ['plan'], confidence }, {});
+  assert.ok(brief('steps').includes('show each file that has writing in it as its own draft'));
+  assert.ok(brief('decisions').includes('Save the rest without showing it'));
+  assert.ok(brief('trust').includes('make everything without showing more drafts'));
+  for (const c of ['steps', 'decisions', 'trust']) assert.ok(brief(c).includes('"What I will set up"'), 'the plan is always shown');
 });
 
 test('the brief leaves out what was not chosen', () => {
@@ -102,8 +134,9 @@ test('the brief leaves out what was not chosen', () => {
   assert.ok(!brief.includes('voice.md') && !brief.includes('commitments.md') && !brief.includes('connector. Only read'));
   assert.ok(brief.includes('no connectors yet') && brief.includes('none yet'));
   // Pasted writing is given to Claude in the brief, and cut if it is very long.
-  const pasted = J.buildBrief({ ...J.blank(), name: 'Sam', style: 'paste', pasted: 'Thanks, that works. '.repeat(400) }, {});
-  assert.ok(pasted.includes('from this sample of their writing') && pasted.includes('Also save voice.md') && pasted.length < 6000);
+  const full = { ...J.blank(), name: 'Sam', help: J.HELP.map((h) => h.id), style: 'paste', pasted: 'Thanks, that works. '.repeat(400) };
+  const pasted = J.buildBrief(full, {});
+  assert.ok(pasted.includes('from this sample of their writing') && pasted.includes('- voice.md:') && pasted.length < 8000, String(pasted.length));
   // Mail was chosen, but nothing for mail is connected, so there is nothing to read from.
   assert.ok(!J.buildBrief({ ...J.blank(), name: 'Sam', style: 'mail' }, { reach: [] }).includes('voice.md'));
 });

@@ -13,6 +13,7 @@
     { id: 'handover', label: 'Hand work to my other projects and report back', short: 'handing work out', needs: [] },
     { id: 'voice', label: 'Draft messages and documents in my voice', short: 'writing in your voice', needs: ['mail', 'chat', 'docs'] },
     { id: 'code', label: 'Run and review coding work', short: 'coding work', needs: ['code'] },
+    { id: 'people', label: 'Keep notes on my team and the people I work with', short: 'notes on people', needs: [] },
   ];
 
   // The well-known services the journey knows about. `match` finds one in Claude Code's list of connectors,
@@ -51,6 +52,13 @@
     { id: 'own', words: 'in your own style', brief: 'When you write something that goes out in their name, write it the way they write.' },
     { id: 'neutral', words: 'in a neutral style', brief: 'When you write something that goes out in their name, keep it neutral and plain.' },
   ];
+
+  // Each answer about confidence also sets how much of the setup is shown before it is saved.
+  const SHOWS = {
+    steps: 'Then show each file that has writing in it as its own draft before you save it, with CLAUDE.md first, titled "Your chief of staff" with the action "Create it".',
+    decisions: 'Then show CLAUDE.md as a draft, as a document titled "Your chief of staff" with the action "Create it". Save the rest without showing it, because the plan already covered it.',
+    trust: 'Then make everything without showing more drafts, because they asked you to get on with it.',
+  };
 
   const pick = (list, id) => list.find((x) => x.id === id) || list[0];
   const listWords = (items) => (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
@@ -115,6 +123,29 @@
     return [...byPath.values()].sort((a, b) => b.last - a.last || b.sessions - a.sessions).slice(0, 8);
   }
 
+  // What the chief of staff sets up in its own folder, which follows the work that was chosen. Each item is
+  // { path, short, what }: `short` is for the portrait, and `what` tells Claude what to put there and why.
+  // Nothing here is outside the folder, and nothing here runs by itself.
+  function layout(j, { learnsStyle = Boolean(j.style) } = {}) {
+    const has = (id) => j.help.includes(id);
+    const items = [
+      { path: 'CLAUDE.md', short: 'its instructions', what: 'Your instructions.' },
+      { path: 'journal/', short: 'a journal', what: 'One note for each day, named by its date, that says what they asked and what you did. Start it with a note for today about this setup. Your instructions should say to add to it as you work, because it is how you will remember.' },
+    ];
+    if (has('promises')) {
+      items.push({ path: 'commitments.md', short: 'your open promises', what: 'What they have promised and what they are waiting on, open items only, with a heading and no entries yet.' });
+      items.push({ path: 'commitments-done.md', short: null, what: 'Where a finished item moves to, so the open list stays short enough to read in one go.' });
+    }
+    if (has('plan')) {
+      items.push({ path: '.claude/skills/start-of-day/SKILL.md', short: 'a start to the day', what: 'A short skill for planning the day: what to read, and what the plan should hold.' });
+      items.push({ path: '.claude/skills/end-of-day/SKILL.md', short: 'an end to the day', what: 'A short skill for closing the day: what got done, what moves to tomorrow, and the note for the journal.' });
+    }
+    if (learnsStyle) items.push({ path: 'voice.md', short: 'a guide to how you write', what: 'Your guide to how they write.' });
+    if (has('voice')) items.push({ path: 'drafts/', short: 'your drafts', what: 'Where a draft that goes out in their name is kept until they approve it.' });
+    if (has('people')) items.push({ path: 'people/', short: 'notes on people', what: 'One note for each person they work with. Leave it empty. Your instructions must say that these notes are private, and that nothing from them goes into a message, a shared document or any other tool unless they ask for that exact content.' });
+    return items;
+  }
+
   // The portrait: what the chief of staff knows so far, as [label, value, blank]. A blank line says what is
   // missing, which is the encouragement to fill it in.
   function portrait(j, { reach = [], folderNames = [] } = {}) {
@@ -130,6 +161,7 @@
       ['Checks', `with you ${pick(CONFIDENCE, j.confidence).checks}`, false],
       ['Can reach', listWords(connected) || 'nothing yet', !connected.length],
       ['Hands work to', listWords(folderNames) || 'no one yet', !folderNames.length],
+      ['Keeps', listWords(layout(j).map((i) => i.short).filter(Boolean).slice(1)), false],
       ['Writes', style || 'like Claude, not like you', !style],
     ];
   }
@@ -157,10 +189,11 @@
     const helps = [...HELP.filter((h) => j.help.includes(h.id)).map((h) => h.label), j.helpOther.trim()].filter(Boolean);
     const connected = reach.filter((r) => r.state === 'connected');
     const source = j.style === 'mail' ? connected.find((r) => r.kind === 'mail') : j.style === 'chat' ? connected.find((r) => r.kind === 'chat') : null;
-    const pasted = j.style === 'paste' ? j.pasted.trim().slice(0, 2500) : '';
+    const pasted = j.style === 'paste' ? j.pasted.trim().slice(0, 2000) : '';
     const learnsStyle = Boolean(source || pasted);
+    const items = layout(j, { learnsStyle });
     const lines = [
-      `Claude Panels opened this terminal to set up a chief of staff for ${name}. You are that chief of staff, and this folder is your home. ${name} answered a few questions, and the answers are below. Get to know their work, write your own instructions, and show them for approval before you save anything.`,
+      `Claude Panels opened this terminal to set up a chief of staff for ${name}. You are that chief of staff, and this folder is your home. ${name} answered a few questions, and the answers are below. Get to know their work, show them what you will set up, and make nothing before they approve it.`,
       '',
       `About ${name}: ${j.work.trim() || 'they did not say'}`,
       `What they want your help with: ${helps.length ? helps.join('; ') : 'they did not say, so ask'}`,
@@ -172,32 +205,39 @@
     lines.push(`The folders they work in, which you may hand work to: ${folders.length ? folders.map((f) => `${f.name} (${f.path})`).join('; ') : 'none yet'}`);
     lines.push(
       '',
-      'Do this in order. Each time you learn something about them, say it in one short plain sentence, because they are watching. While you set up, open only what these steps name. Use no other connector and read no other folder, because they agreed to these steps and nothing more.'
+      'The limits of this setup, which they agreed to:',
+      '- Make files and folders only inside this folder. Change nothing in any other folder.',
+      '- Add no hooks, and change no permission or connector settings, because those act without them seeing each time. Schedule nothing.',
+      '- While you set up, open only what the steps below name. Use no other connector and read no other folder.',
+      '',
+      'Do this in order. Each time you learn something about them, say it in one short plain sentence, because they are watching.'
     );
     const steps = [];
     if (source) steps.push(`Read about 40 messages that ${name} sent in the last 30 days, with the ${source.name} connector. Only read. Work out how they write: how long, how they open and close, and the words they favour and avoid.`);
     if (pasted) steps.push(`Work out how ${name} writes from this sample of their writing: how long, how they open and close, and the words they favour and avoid.\n---\n${pasted}\n---`);
     if (folders.length) steps.push('Read the CLAUDE.md or the README at the top of each folder above, if it has one, to learn what the folder is for. Only read, and open nothing else in those folders.');
     steps.push(
-      'Write your instructions as the CLAUDE.md for this folder. If this folder already has one, read it first and improve it. Show it with the panels show_draft tool, as a document titled "Your chief of staff" with the action "Create it". Follow these rules for it:\n' +
+      'Show what you will set up, before you make any of it. Use the panels show_draft tool, with a document titled "What I will set up" and the action "Set it up". List every file and folder, each with one line on what it is for. This is the layout for the work they chose:\n' +
+        items.map((it) => `   - ${it.path}: ${it.what}`).join('\n') +
+        '\n   Leave one out, or add one, only if what you have learnt about their work calls for it, and say why on the page. If this folder already holds some of these, say which you will keep and which you will change.'
+    );
+    steps.push(
+      `${SHOWS[j.confidence] || SHOWS.steps} Follow these rules for what you write:\n` +
         [
-          `Keep it under about 60 lines. Say what this folder is for, who ${name} is, what they need from you, how to act, and each other harness in one line.`,
+          `Keep CLAUDE.md under about 60 lines. Say what this folder is for, who ${name} is, what they need from you, how to act, what each file and folder here is for, and each other harness in one line.`,
           'Give the reason with each instruction. Prefer judgement to rigid rules, and plain words to capitals.',
           'Leave out what Claude Panels already tells every session: how to open terminals, jobs and wrapping up, drafts, results, asking the user, scheduled tasks and checks.',
-          'If one folder holds more than one body of work with its own rules, or mixes private notes with code that is published, say so in one line under a heading "Worth splitting", with the reason. Change nothing in those folders.',
+          'Keep each skill under about 30 lines. A skill is a short guide to one routine, not a script.',
+          'If one of their folders holds more than one body of work with its own rules, or mixes private notes with code that is published, say so in one line of CLAUDE.md under a heading "Worth splitting", with the reason.',
         ]
           .map((r) => `   - ${r}`)
           .join('\n')
     );
-    steps.push(
-      'When they approve, save CLAUDE.md.' +
-        (learnsStyle ? ' Also save voice.md, with your guide to how they write.' : '') +
-        (j.help.includes('promises') ? ' Also create commitments.md, with a heading and no entries yet.' : '')
-    );
+    steps.push('When everything is saved, call the panels show_result tool. Its title says that their chief of staff is set up, and its made list holds every file and folder you made, each with its full path, so they can open any of them.');
     steps.push('Finish with a short welcome that says what you now know about them in two or three sentences. Then call the panels needs_user tool with three replies, each a first thing you could do for them now, drawn from what they asked for.');
     steps.forEach((s, i) => lines.push(`${i + 1}. ${s}`));
     return lines.join('\n');
   }
 
-  return { HELP, SERVICES, SKILL, CONFIDENCE, WRITES_TO, WRITES_FOR, blank, neededKinds, reachRows, otherConnected, knownFolders, portrait, actParts, buildBrief, listWords };
+  return { HELP, SERVICES, SKILL, CONFIDENCE, WRITES_TO, WRITES_FOR, blank, neededKinds, reachRows, otherConnected, knownFolders, layout, portrait, actParts, buildBrief, listWords };
 });

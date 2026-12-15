@@ -108,10 +108,22 @@ The app draws the questions itself, so answering them costs no tokens. A card on
 2. **What it should help with.** You choose as many kinds of work as you like.
 3. **How you work with Claude.** How much you have used Claude Code, and how you feel about handing work over, are two separate questions. The first sets how much it explains. The second sets how often it checks with you.
 4. **What it can reach.** Panels asks Claude Code which connectors you have, and looks at the names of the apps in your Applications folder. It lists only the services that serve the work you chose. One that needs a sign-in has a **Sign in** button, which opens the page in your browser. An app that is on the Mac and not connected has a **Connect** button when Anthropic's own plugin list has a plugin for it, and the plugin is added to this harness only.
-5. **Let it look around.** You choose which of the folders you already use with Claude it should know about, and how it should learn the way you write: from mail or chat that is connected, from writing you paste, or not yet.
+5. **Let it look around.** You choose which of the folders you already use with Claude it should know about, and how it should learn the way you write: from mail or chat that is connected, from writing you paste, or not yet. Nothing here is chosen for you.
 6. **How it should act.** One sentence made from your answers, with underlined words you can change.
 
-**Write it** creates the folder, adds it and the folders you chose as harnesses, and opens the chief of staff's first terminal. Claude then reads what you allowed, says what it notices as it goes, and writes its own instructions. They open as a page, which you can change before you press **Create it**. Nothing is saved before that. It finishes with a short welcome and three first things to try, each as a button.
+**Set it up** creates the folder, adds it and the folders you chose as harnesses, and opens the chief of staff's first terminal. Claude then reads what you allowed and says what it notices as it goes.
+
+**What it sets up.** A chief of staff is more than one file of instructions. What it makes follows the work you chose, and all of it is inside its own folder.
+
+- Always: `CLAUDE.md`, and a `journal` folder with a note for each day.
+- Keeping track of promises: a list of what is open, and a second file that finished items move to.
+- Planning: two short skills, for the start and the end of the day.
+- Writing in your voice: a guide to how you write, if it learnt one, and a `drafts` folder.
+- Notes on people: a `people` folder, with a rule in its instructions that those notes are private.
+
+It is told to add no hooks, to change no permission or connector settings, and to schedule nothing, because those act without you seeing each time. These limits are instructions to Claude. Panels does not enforce them, and whether a write asks you first depends on that terminal's permission mode.
+
+**How you approve it.** Before it makes anything, a page titled "What I will set up" lists every file and folder with a line on what each is for. You can approve it or say what to change, and the page comes back. Your answer about handing work over then decides how much more you see. If you like to see each step, each file opens as its own page. If you want the decisions that matter, you see the plan and its instructions. If you want it to get on with it, you see the plan only. At the end a result lists everything it made, and it offers three first things to try, each as a button.
 
 Claude Code asks once whether a new folder can be trusted, and it asks in the terminal. When that happens the journey steps aside and says what the question is. The answer is yours.
 
