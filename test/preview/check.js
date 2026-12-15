@@ -1201,8 +1201,8 @@ const root = path.resolve(__dirname, '../..');
   const chiefKeys = () => tab.evaluate(() => fake.writes.filter(([id]) => id === journey.panel.ptyId).map(([, d]) => d));
   const stageNow = () => tab.evaluate(() => document.querySelector('.journey-stage.now')?.innerText.replace(/\n+/g, ' | ') || '');
   say('before Claude has said anything, the first stage says what is happening', (await stageNow()) === 'Getting to know your work | Claude Code is starting in its folder.', await stageNow());
-  await chiefScreen('  first piece of work in a new terminal.\n' + '─'.repeat(60) + '\n  Try the new fullscreen renderer?\n  · Flicker-free output: no more flashing during long responses\n  · Selected text auto-copies to your clipboard\n  > 1. Yes, try it\n    2. Not now\n  enter to confirm · esc to cancel\n· Contemplating…');
-  say("Claude Code's offer of its fullscreen display is answered from the app's own setting, and not shown", (await chiefKeys()).join('|') === '\r' && await tab.locator('.journey-ask').count() === 0, JSON.stringify(await chiefKeys()));
+  await chiefScreen('  first piece of work in a new terminal.\n' + '─'.repeat(60) + '\n  Try the new fullscreen renderer?\n \n  · Flicker-free output: no more flashing during long responses\n  · Selected text auto-copies to your clipboard\n\n  > 1. Yes, try it\n    2. Not now\n\n  enter to confirm · esc to cancel\n· Contemplating…');
+  say("Claude Code's offer of its fullscreen display is turned down for now by the app, and not shown", (await chiefKeys()).join('|') === '\x1b[B\r' && await tab.locator('.journey-ask').count() === 0, JSON.stringify(await chiefKeys()));
   // Claude is now at its prompt with nothing running. After a while the app asks it once to carry on.
   await chiefScreen('─'.repeat(60) + '\n> \n' + '─'.repeat(60) + '\n  auto mode on');
   const early = await stageNow();

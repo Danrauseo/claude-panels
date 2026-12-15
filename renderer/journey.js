@@ -289,7 +289,7 @@
   //
   // It returns null when the screen is empty, or one of:
   //   { kind: 'theme', id, keys }            the theme picker, which the journey answers with the default
-  //   { kind: 'display', id, yes, no }       the offer of the fullscreen display, which the journey answers
+  //   { kind: 'display', id, yes, no }       the offer of the fullscreen display, which the journey turns down
   //       from the app's own setting for it
   //   { kind: 'choice', id, title, note, options: [{ label, detail, keys }] }
   //   { kind: 'info', id, title, text, keys }  something to read, then Enter
@@ -329,20 +329,28 @@
           options.push({ label: label.trim(), detail: rest.join(' · ').trim(), keys: move(i) });
         }
         // What it asks is the text just above the list. Points under the question, each starting with a
-        // dot, are the note. The question is the nearest line that is not one of those points.
+        // dot, are the note. The question is the nearest line that is not one of those points. Claude Code
+        // leaves a blank line between a question and its points, so a blank line only ends the reading once
+        // something other than a point has been read.
+        const point = (l) => /^[·•*-]\s+/.test(l);
         const above = [];
         for (let i = first - 1; i >= 0 && above.length < 6; i--) {
-          if (!lines[i].trim() || drawing(lines[i])) {
+          const l = lines[i].trim();
+          if (drawing(lines[i]) && l) {
             if (above.length) break;
             continue;
           }
-          if (!/^Welcome to Claude Code/i.test(lines[i].trim())) above.unshift(lines[i].trim());
+          if (!l) {
+            if (above.length && !above.every(point)) break;
+            continue;
+          }
+          if (!/^Welcome to Claude Code/i.test(l)) above.unshift(l);
         }
-        const point = (l) => /^[·•*-]\s+/.test(l);
         const points = above.filter(point).map((l) => l.replace(/^[·•*-]\s+/, ''));
         const rest = above.filter((l) => !point(l));
         const title = (rest.pop() || points.shift() || 'Claude Code is asking').replace(/:$/, '');
-        // Claude Code offers its fullscreen display once. Which display Panels uses is the app's own setting.
+        // Claude Code offers its fullscreen display in a new person's first sessions. The journey turns it
+        // down for now, which changes nothing, and Claude Code offers it again in a terminal they can see.
         if (/fullscreen renderer/i.test(title)) {
           const yes = options.find((o) => /^yes/i.test(o.label));
           const no = options.find((o) => /^(no|not now)/i.test(o.label));
