@@ -1520,6 +1520,19 @@ button.journey-row:hover { background: var(--btn-hover); }
 .journey-ask { grid-column: 2; margin-top: 4px; padding: 10px 12px; background: var(--raised); border: 1px solid var(--border); border-radius: var(--r2); color: var(--text); line-height: 1.5; }
 .journey-ask small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
 .journey-ask .reminder-buttons { margin-top: 10px; }
+/* One of Claude Code's own setup screens, shown here in place of its terminal. After a click the chosen
+   answer shows the working mark until the terminal has taken it. */
+.journey-ask .journey-rows { margin-top: 10px; }
+.journey-ask .journey-row { background: var(--sunken); }
+.journey-ask .journey-row:disabled { cursor: default; opacity: 0.6; }
+.journey-ask .journey-row.sent { opacity: 1; }
+.journey-ask .mark { width: 14px; height: 14px; flex: none; }
+.journey-ask pre { margin: 6px 0 0; font: inherit; font-size: 12px; color: var(--muted); white-space: pre-wrap; line-height: 1.5; }
+.journey-ask .waiting { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.journey-ask .code { display: flex; gap: 6px; margin-top: 10px; }
+.journey-ask .code input { flex: 1; }
+.journey-ask .btn { height: 26px; padding: 0 10px; font-size: 12px; gap: 6px; }
+.journey-main > .journey-ask { margin-top: 10px; }
 
 /* The portrait of the chief of staff. A line that is still missing is faint, and one that has just been
    learnt is in the accent colour until the next step. */

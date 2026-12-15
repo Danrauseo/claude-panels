@@ -104,7 +104,9 @@ Panels works best with one harness that knows your work and hands it out to the 
 
 The app draws the questions itself, so answering them costs no tokens. A card on the right is a portrait of your chief of staff. Each answer adds a line to it, and a line that is still missing says what you would gain by filling it in.
 
-Before the first question, Panels checks that Claude Code is on this Mac and signed in, because nothing after it works without both. If something is missing, a step called **First, Claude Code** says which part. It can open Anthropic's page for installing Claude Code, and it can start Claude Code's own sign-in, which opens in your browser. Someone who is already set up never sees this step.
+Before the first question, Panels checks that Claude Code is on this Mac and signed in, because nothing after it works without both. If something is missing, a step called **First, Claude Code** says which part, and it can open Anthropic's page for installing Claude Code. Someone who is already set up never sees this step.
+
+A new Claude Code asks a few things in its terminal before its first session: a theme, how to sign in, a sign-in in the browser, and some notes to read. **Sign in** runs that setup in a hidden terminal, in a folder of the app's own, and shows each screen in the journey's window. A click sends the keys that choose that answer, and the answer shows a spinner until the terminal has taken it. The theme is the one thing it answers for you, with Claude Code's own default, because it only changes text colours inside the terminal. A screen the journey does not recognise is shown in Claude Code's own words, with Continue, Cancel and a box to type an answer, so the terminal can stay out of sight. Showing the terminal itself is a last resort, offered as a small link on such a screen.
 
 1. **Who it works for.** Your name, your work in a sentence or two, and what to call the harness.
 2. **What it should help with.** You choose as many kinds of work as you like.

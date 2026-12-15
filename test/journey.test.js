@@ -86,6 +86,60 @@ test("the keys for Claude Code's trust question follow where its cursor is", () 
   assert.equal(J.trustKeys(['❯ Tell me what to do']), null);
 });
 
+// The screens below are as Claude Code 2.1.347 showed them to a new user on 15 December 2026.
+const THEME = ['Welcome to Claude Code v2.1.347', '..........................................................', '     *                                       █████▓▓░', '       █████████                                        *', '.......█ █   █ █..........................................', " Let's get started.", ' Choose the text style that looks best with your terminal', ' To change this later, run /theme', ' ❯ ✔ Auto (match terminal)', '     Dark mode', '     Light mode', ' ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌', '  1  function greet() {'];
+const LOGIN = ['Welcome to Claude Code v2.1.347', ' Claude Code can be used with your Claude subscription or billed based on API usage through your Console account.', ' Select login method:', ' ❯ 1. Claude account with subscription · Individual, Team, or Enterprise', '   2. Anthropic Console account · API usage billing', '   3. 3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex AI'];
+
+test("Claude Code's theme picker is recognised, and answered with its own default", () => {
+  const screen = J.readSetupScreen(THEME);
+  assert.equal(screen.kind, 'theme');
+  assert.equal(screen.keys, '\r');
+});
+
+test("Claude Code's choice of how to sign in is read as a question with its answers", () => {
+  const screen = J.readSetupScreen(LOGIN);
+  assert.equal(screen.kind, 'choice');
+  assert.equal(screen.title, 'Select login method');
+  assert.match(screen.note, /^Claude Code can be used with your Claude subscription/);
+  assert.deepEqual(screen.options, [
+    { label: 'Claude account with subscription', detail: 'Individual, Team, or Enterprise', keys: '\r' },
+    { label: 'Anthropic Console account', detail: 'API usage billing', keys: '\x1b[B\r' },
+    { label: '3rd-party platform', detail: 'Bedrock, Microsoft Foundry, Google Vertex AI', keys: '\x1b[B\x1b[B\r' },
+  ]);
+  // The screen's id changes when the screen does, which is how a click is known to have taken effect.
+  assert.notEqual(screen.id, J.readSetupScreen(THEME).id);
+  assert.equal(screen.id, J.readSetupScreen([...LOGIN]).id);
+});
+
+test('other setup screens are read by their shape, since they could not be seen without signing in', () => {
+  assert.deepEqual(pickKeys(J.readSetupScreen([' Security notes:', ' 1. Claude can make mistakes', ' You should always review its responses.', ' Press Enter to continue…'])), { kind: 'info', title: 'Security notes', text: '1. Claude can make mistakes\nYou should always review its responses.', keys: '\r' });
+  assert.deepEqual(pickKeys(J.readSetupScreen([' Login successful. Press Enter to continue'])), { kind: 'info', title: 'Login successful', text: '', keys: '\r' });
+  assert.deepEqual(pickKeys(J.readSetupScreen([' Opening browser to sign in…', ' Paste code here if prompted >'])), { kind: 'browser', code: true });
+  assert.deepEqual(pickKeys(J.readSetupScreen([' Sign in with your browser to continue'])), { kind: 'browser', code: false });
+  function pickKeys({ id, ...rest }) {
+    return rest;
+  }
+});
+
+test('a screen it does not recognise is still given in its own words, so the terminal can stay hidden', () => {
+  assert.equal(J.readSetupScreen(['', '   ', '░░░░░░']), null);
+  const busy = J.readSetupScreen([' Welcome to Claude Code', ' Loading your settings']);
+  assert.equal(busy.asking, false);
+  assert.equal(busy.status, 'Loading your settings');
+  const key = J.readSetupScreen([' Detected a custom API key in your environment', ' Do you want to use this API key?', ' enter to confirm · esc to cancel']);
+  assert.equal(key.asking, true);
+  assert.equal(key.yesNo, false);
+  assert.equal(key.text, 'Detected a custom API key in your environment\nDo you want to use this API key?', 'the hint about keys is left out');
+  const yn = J.readSetupScreen([' Overwrite the file (y/n)']);
+  assert.equal(yn.asking && yn.yesNo, true);
+});
+
+test("Claude's own prompt, once a session has started, is not taken for a setup screen", () => {
+  const session = ['⏺ Hello.', '──────────────────────────────────────────────────── 1-manage ─', '❯ Claude Panels opened this terminal to set up a chief of staff', '  for Sam', '────────────────────────────────────────────────────────────────', '  ⏵⏵ auto mode on (shift+tab to cycle)'];
+  assert.equal(J.readSetupScreen(session).kind, 'session');
+  assert.equal(J.readSetupScreen(['───────────────────────────────', '❯ ', '───────────────────────────────']).kind, 'session');
+});
+
 test('the portrait says what is missing until it is filled in', () => {
   const j = J.blank();
   const start = Object.fromEntries(J.portrait(j).map(([k, v, blank]) => [k, { v, blank }]));
