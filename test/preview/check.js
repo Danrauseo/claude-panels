@@ -908,9 +908,26 @@ const root = path.resolve(__dirname, '../..');
   say('it lists your harnesses first and ticked, then other folders used with Claude, without the home folder', folderRows.join('|') === 'cli|manage|finance|web-app|research|board-pack' && await jm.locator('.journey-rows').first().locator('.journey-row.on').count() === 5, folderRows.join('|'));
   for (const name of ['manage', 'finance', 'web-app', 'research', 'cli']) await jm.locator('.journey-rows').first().locator('.journey-row', { hasText: new RegExp(`^${name}`) }).click();
   await jm.locator('.journey-row', { hasText: 'board-pack' }).click();
-  say('learning how you write from mail is offered and not chosen for you', await jm.locator('.journey-row.on', { hasText: 'Not now' }).count() === 1 && await jm.locator('.journey-row.on', { hasText: 'From the mail you sent' }).count() === 0 && (await fact('Writes').innerText()) === 'like Claude, not like you');
-  await jm.locator('.journey-row', { hasText: 'From the mail you sent, in Gmail' }).click();
-  say('choosing it says what that costs, and the portrait shows what it gains', (await jm.locator('.journey-note').last().innerText()).includes('the messages go to Claude') && (await fact('Writes').innerText()) === 'in your style, learnt from your sent mail' && (await fact('Hands work to').innerText()) === 'board-pack');
+  // Slack has been connected since, so there are two places where Sam writes to people.
+  await tab.evaluate(async () => {
+    fake.reach.connectors.push({ name: 'plugin:slack:slack', state: 'connected' });
+    await loadReach();
+  });
+  await tab.waitForTimeout(300);
+  const writeRows = async () => (await jm.locator('.journey-rows').nth(1).locator('.journey-row > span:first-child').evaluateAll((n) => n.map((x) => x.firstChild.textContent))).join('|');
+  say('every connected place you write is offered for learning how you write, and none is chosen for you', (await writeRows()) === 'Gmail|Slack|Writing I paste here' && await jm.locator('.journey-rows').nth(1).locator('.journey-row.on').count() === 0 && (await fact('Writes').innerText()) === 'like Claude, not like you', await writeRows());
+  await tab.locator('#journey-go').click();
+  await tab.waitForTimeout(200);
+  const sure = await tab.evaluate(() => ({ title: document.querySelector('#journey-main h1').innerText, text: document.querySelector('#journey-main p').innerText, go: document.getElementById('journey-go').innerText.trim(), quiet: document.getElementById('journey-without')?.innerText, quietOpacity: Number(getComputedStyle(document.getElementById('journey-without')).opacity), links: [...document.querySelectorAll('#journey-main .link-btn')].map((b) => b.innerText).join('|') }));
+  say('going on with nothing to learn your writing from asks whether you are sure', sure.title === 'Are you sure it should not learn how you write?' && sure.text.includes('Gmail and Slack are connected') && sure.go.startsWith('Learn from Gmail and Slack') && sure.quiet === 'Carry on without it' && sure.quietOpacity < 0.7 && sure.links === 'Paste some writing|Back', JSON.stringify(sure));
+  await jm.locator('.link-btn', { hasText: 'Back' }).click();
+  say('Back returns to the step before', (await jm.locator('h1').innerText()) === 'Let it look around');
+  await tab.locator('#journey-go').click();
+  await tab.locator('#journey-go').click();
+  await tab.waitForTimeout(200);
+  say('choosing to learn selects every connected place and carries on', (await jm.locator('h1').innerText()) === 'How it should act' && (await fact('Writes').innerText()) === 'in your style, learnt from Gmail and Slack' && (await fact('Hands work to').innerText()) === 'board-pack');
+  await jm.locator('.link-btn', { hasText: 'Back' }).click();
+  say('going back skips the question, and the step says it reads each place and notes the differences', (await jm.locator('h1').innerText()) === 'Let it look around' && await jm.locator('.journey-rows').nth(1).locator('.journey-row.on').count() === 2 && (await jm.locator('.journey-note').last().innerText()).startsWith('It reads each one and notes where you write differently.') && (await jm.locator('.journey-note').last().innerText()).includes('the messages go to Claude'));
   await tab.locator('#journey-go').click();
   say('how it acts is one sentence made from the answers', (await jm.locator('.journey-say').innerText()) === 'It explains what it is doing as it goes, and checks with you only before something that cannot be undone. It writes to you short and plain, and it writes for you in your own style.');
   await jm.locator('.pick', { hasText: 'short and plain' }).click();
@@ -925,7 +942,7 @@ const root = path.resolve(__dirname, '../..');
     cwd: fake.started.cwd, first: fake.started.firstMessage, panel: journey.panel?.harnessName, background: journey.panel?.inBackground, onScreen: visiblePanels().includes(journey.panel),
   }));
   say('Set it up makes the folder, adds the harnesses and starts the setup in a background terminal there', made.step === 'meet' && made.folder === '/Users/sam/chief' && made.chief === 'chief' && made.done === true && made.harnesses === 'chief=/Users/sam/chief board-pack=/Users/sam/work/board-pack' && made.cwd === '/Users/sam/chief' && made.panel === 'chief' && made.background === true && made.onScreen === false, JSON.stringify({ ...made, first: undefined }));
-  say("the terminal's first message carries the answers", ['for Sam', 'I run operations at a housing charity.', 'They are new to Claude Code', 'They want you to get on with the work', 'in full detail', 'Never do this without asking: email the board', 'What you can reach: Gmail and Trello', 'board-pack (/Users/sam/work/board-pack)', 'with the Gmail connector', '"What I will set up"', '- commitments.md:', 'Make files and folders only inside this folder'].every((t) => made.first.includes(t)), made.first.slice(0, 200));
+  say("the terminal's first message carries the answers", ['for Sam', 'I run operations at a housing charity.', 'They are new to Claude Code', 'They want you to get on with the work', 'in full detail', 'Never do this without asking: email the board', 'What you can reach: Gmail, Slack and Trello', 'board-pack (/Users/sam/work/board-pack)', 'in each of these, one at a time: Gmail and Slack', 'say where the registers differ', '"What I will set up"', '- commitments.md:', 'Make files and folders only inside this folder'].every((t) => made.first.includes(t)), made.first.slice(0, 200));
   await tab.evaluate(() => (fake.activity[journey.panel.sessionId] = { working: true, line: 'You put the answer first.' }));
   await tab.waitForTimeout(3300);
   const working = await tab.evaluate(() => ({ stages: [...document.querySelectorAll('.journey-stage')].map((s) => `${s.className.replace('journey-stage', '').trim()}:${s.children[1].innerText}`), said: document.querySelector('.journey-stage.now .journey-said span:last-child')?.innerText, mark: document.querySelectorAll('.journey-stage.now .mark.working').length, terminalShown: Boolean(peeked) || visiblePanels().includes(journey.panel), links: [...document.querySelectorAll('#journey-main .link-btn')].map((b) => b.innerText) }));
@@ -1079,6 +1096,29 @@ const root = path.resolve(__dirname, '../..');
   await jm.locator('.link-btn', { hasText: 'Back' }).click();
   await tab.locator('#journey .link-btn', { hasText: 'Skip for now' }).click();
   say('Skip for now closes it, and the empty window stops offering it', await tab.locator('#journey').isHidden() && await tab.locator('#empty-journey').isHidden());
+
+  // Saying to carry on without learning your writing is taken as an answer, and is not asked twice.
+  await tab.evaluate(async () => {
+    await saveSettings({ journeyDone: false });
+    await openJourney();
+    journey.reach = { connectors: [{ name: 'claude.ai Google Calendar', state: 'connected' }], apps: [], error: null };
+    Object.assign(journey.a, { name: 'Sam', help: ['plan'] });
+    journeyGo(JOURNEY_STEPS.indexOf('look'));
+  });
+  await tab.locator('#journey-go').click();
+  await tab.waitForTimeout(200);
+  const noSource = await tab.evaluate(() => ({ text: document.querySelector('#journey-main p').innerText, go: document.getElementById('journey-go').innerText.trim() }));
+  say('with no mail or chat connected, the question offers to connect one', noSource.text.endsWith('No mail or chat app is connected yet.') && noSource.go.startsWith('Connect mail or chat'), JSON.stringify(noSource));
+  await tab.locator('#journey-go').click();
+  say('Connect mail or chat goes back to what it can reach', (await jm.locator('h1').innerText()) === 'What it can reach' && (await jm.locator('.journey-row').last().innerText()).startsWith('No mail or chat app is connected'));
+  await tab.locator('#journey-go').click();
+  await tab.locator('#journey-go').click();
+  await tab.locator('#journey-without').click();
+  const without = await jm.locator('h1').innerText();
+  await jm.locator('.link-btn', { hasText: 'Back' }).click();
+  await tab.locator('#journey-go').click();
+  say('Carry on without it goes on, and the question is not asked again', without === 'How it should act' && (await jm.locator('h1').innerText()) === 'How it should act' && await tab.evaluate(() => journey.a.noWriting === true));
+  await tab.evaluate(() => closeJourney());
 
   // Claude Code asks in the terminal whether a new folder can be trusted. The setup terminal is in the
   // background, so the journey asks the question in its own window.

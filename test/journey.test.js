@@ -32,21 +32,50 @@ test('the answer about Claude Code says whether it is installed and signed in', 
   assert.deepEqual(parseAuth({ code: 1, stdout: "error: unknown command 'status'", stderr: '' }), { installed: true, signedIn: null });
 });
 
-test('only the connectors that serve the chosen work are listed', () => {
-  // Planning needs a calendar and a task list. Mail is connected too, but planning does not use it.
-  assert.deepEqual(names(J.reachRows(['plan'], connectors, [])), ['Google Calendar:connected', 'Trello:signin']);
-  assert.deepEqual(names(J.reachRows(['handover'], connectors, ['Slack'])), [], 'handing work out needs no connector');
-  assert.deepEqual(names(J.reachRows([], connectors, ['Slack'])), []);
-  assert.deepEqual(J.otherConnected(['plan'], connectors).map((c) => c.name), ['claude.ai Gmail', 'claude.ai Tally']);
+test('it lists the connectors that serve the chosen work, and always the places the person writes', () => {
+  // Planning needs a calendar and a task list. Mail is listed too, because it learns how they write there.
+  assert.deepEqual(names(J.reachRows(['plan'], connectors, [])), ['Google Calendar:connected', 'Trello:signin', 'Gmail:connected']);
+  assert.deepEqual(names(J.reachRows(['handover'], connectors, ['Slack'])), ['Gmail:connected', 'Slack:plugin'], 'handing work out needs no connector of its own');
+  assert.deepEqual(J.otherConnected(['plan'], connectors).map((c) => c.name), ['claude.ai Tally']);
+  // Chat is not reported as missing by itself when the work does not need it and mail is there.
+  assert.ok(!names(J.reachRows(['plan'], connectors, [])).some((n) => n.includes('chat')));
+  // With no mail and no chat, that is said once.
+  const none = [{ name: 'claude.ai Google Calendar', state: 'connected' }];
+  assert.deepEqual(names(J.reachRows(['plan'], none, [])), ['Google Calendar:connected', 'No task list is connected:missing', 'No mail or chat app is connected:missing']);
+});
+
+test('every connected place they write is a source, and it learns from the ones they choose', () => {
+  const both = [...connectors, { name: 'plugin:slack:slack', state: 'connected' }];
+  const reach = J.reachRows(['plan'], both, []);
+  assert.deepEqual(J.writingSources(reach).map((r) => r.id), ['gmail', 'slack']);
+  assert.equal(J.learnsWriting(J.blank(), reach), false);
+  assert.equal(J.learnsWriting({ ...J.blank(), learn: ['slack'] }, reach), true);
+  assert.equal(J.learnsWriting({ ...J.blank(), paste: true, pasted: '  ' }, reach), false, 'an empty paste is nothing to learn from');
+  assert.equal(J.learnsWriting({ ...J.blank(), paste: true, pasted: 'Thanks, that works.' }, reach), true);
+  // A source that is no longer connected does not count.
+  assert.equal(J.learnsWriting({ ...J.blank(), learn: ['slack'] }, J.reachRows(['plan'], connectors, [])), false);
+});
+
+test('with more than one place, Claude is told to find the register in each and how they differ', () => {
+  const both = [...connectors, { name: 'plugin:slack:slack', state: 'connected' }];
+  const reach = J.reachRows(['voice'], both, []);
+  const two = J.buildBrief({ ...J.blank(), name: 'Sam', help: ['voice'], learn: ['gmail', 'slack'] }, { reach });
+  assert.ok(two.includes('in each of these, one at a time: Gmail and Slack'));
+  assert.ok(two.includes('work out the register they use there'));
+  assert.ok(two.includes('say where the registers differ'));
+  assert.ok(two.includes('Give each place they write its own section'));
+  const one = J.buildBrief({ ...J.blank(), name: 'Sam', help: ['voice'], learn: ['gmail'] }, { reach });
+  assert.ok(one.includes('in this: Gmail.') && !one.includes('registers differ'));
+  assert.ok(!one.split('\n').find((l) => l.includes('Learn how Sam writes')).includes('Slack'), 'a place they did not choose is not read');
 });
 
 test('an app on the Mac is suggested only when the chosen work would use it', () => {
   const promises = J.reachRows(['promises'], connectors, ['Slack', 'Spotify', 'Xcode', 'Linear']);
   assert.deepEqual(names(promises), ['Gmail:connected', 'Slack:plugin', 'Linear:plugin', 'Trello:signin']);
   assert.equal(promises[1].plugin, 'slack@claude-plugins-official');
-  // Coding work would use GitHub, not Slack, and an app that is not on the list is never suggested.
-  assert.deepEqual(names(J.reachRows(['code'], [], ['Slack', 'Spotify'])), ['No code host is connected:missing']);
-  assert.deepEqual(names(J.reachRows(['code'], [], ['GitHub Desktop'])), ['GitHub:plugin']);
+  // Coding work would use GitHub. An app that is not on the list, such as Spotify, is never suggested.
+  assert.deepEqual(names(J.reachRows(['code'], [], ['Spotify'])), ['No code host is connected:missing', 'No mail or chat app is connected:missing']);
+  assert.deepEqual(names(J.reachRows(['code'], [], ['GitHub Desktop', 'Linear'])), ['GitHub:plugin', 'No mail or chat app is connected:missing'], 'Linear is for tasks, which coding does not need');
 });
 
 test('a kind of connector that is missing says so once, and one that is covered says nothing', () => {
@@ -147,7 +176,7 @@ test('the portrait says what is missing until it is filled in', () => {
   assert.equal(start.Writes.blank, true);
   assert.equal(start['Can reach'].blank, true);
   assert.equal(start.Explains.blank, false, 'how it acts always has a starting answer');
-  Object.assign(j, { name: 'Sam', work: 'I run operations', help: ['promises', 'voice'], skill: 'new', confidence: 'trust', style: 'mail' });
+  Object.assign(j, { name: 'Sam', work: 'I run operations', help: ['promises', 'voice'], skill: 'new', confidence: 'trust', learn: ['gmail'] });
   const full = Object.fromEntries(J.portrait(j, { reach: J.reachRows(j.help, connectors, []), folderNames: ['cli', 'board-pack'] }).map(([k, v]) => [k, v]));
   assert.deepEqual(full, {
     'Works for': 'Sam',
@@ -158,7 +187,7 @@ test('the portrait says what is missing until it is filled in', () => {
     'Can reach': 'Gmail',
     'Hands work to': 'cli and board-pack',
     Keeps: 'a journal, your open promises, a guide to how you write and your drafts',
-    Writes: 'in your style, learnt from your sent mail',
+    Writes: 'in your style, learnt from Gmail',
   });
 });
 
@@ -173,22 +202,22 @@ test('what it sets up follows the work that was chosen, and all of it is inside 
   assert.deepEqual(paths(J.blank()), ['CLAUDE.md', 'journal/']);
   assert.deepEqual(paths({ ...J.blank(), help: ['promises'] }), ['CLAUDE.md', 'journal/', 'commitments.md', 'commitments-done.md']);
   assert.deepEqual(paths({ ...J.blank(), help: ['plan'] }).slice(2), ['.claude/skills/start-of-day/SKILL.md', '.claude/skills/end-of-day/SKILL.md']);
-  assert.deepEqual(paths({ ...J.blank(), help: ['voice'], style: 'paste' }).slice(2), ['voice.md', 'drafts/']);
+  assert.deepEqual(paths({ ...J.blank(), help: ['voice'], paste: true, pasted: 'Thanks.' }).slice(2), ['voice.md', 'drafts/']);
   assert.deepEqual(paths({ ...J.blank(), help: ['voice'] }, { learnsStyle: false }).slice(2), ['drafts/'], 'no guide to their writing when there is nothing to learn it from');
   const people = J.layout({ ...J.blank(), help: ['people'] }).find((i) => i.path === 'people/');
   assert.match(people.what, /private/);
-  const all = paths({ ...J.blank(), help: J.HELP.map((h) => h.id), style: 'mail' });
+  const all = paths({ ...J.blank(), help: J.HELP.map((h) => h.id), learn: ['gmail'] });
   assert.ok(all.every((p) => !p.startsWith('/') && !p.startsWith('~') && !p.includes('..')), 'nothing outside the folder');
   assert.ok(!all.some((p) => /hooks|settings/.test(p)), 'no hooks and no settings');
 });
 
 test('the brief gives Claude the answers, a plan to show first, and the limits', () => {
-  const j = { ...J.blank(), name: 'Sam', work: 'I run operations at a housing charity', help: ['promises', 'voice'], helpOther: 'chase suppliers', skill: 'new', confidence: 'decisions', style: 'mail', never: 'email the board' };
+  const j = { ...J.blank(), name: 'Sam', work: 'I run operations at a housing charity', help: ['promises', 'voice'], helpOther: 'chase suppliers', skill: 'new', confidence: 'decisions', learn: ['gmail'], never: 'email the board' };
   const brief = J.buildBrief(j, { folders: [{ name: 'cli', path: '/u/sam/cli' }], reach: J.reachRows(j.help, connectors, []) });
   for (const part of [
     'set up a chief of staff for Sam', 'make nothing before they approve it', 'I run operations at a housing charity',
     'Keep track of what I have promised; Draft messages and documents in my voice; chase suppliers', 'They are new to Claude Code', 'Show them the decisions that matter',
-    'Never do this without asking: email the board', 'What you can reach: Gmail', 'cli (/u/sam/cli)', 'with the Gmail connector. Only read.',
+    'Never do this without asking: email the board', 'What you can reach: Gmail', 'cli (/u/sam/cli)', 'in this: Gmail.', "Use that app's own connector, and only read.",
     'Make files and folders only inside this folder', 'Add no hooks', 'Use no other connector',
     '"What I will set up"', '"Set it up"', '- journal/:', '- commitments.md:', '- commitments-done.md:', '- voice.md:', '- drafts/:',
     '"Your chief of staff"', '"Create it"', 'Worth splitting', 'show_result', 'and then stop',
@@ -218,12 +247,12 @@ test('how much is shown after the plan follows the confidence answer', () => {
 
 test('the brief leaves out what was not chosen', () => {
   const brief = J.buildBrief({ ...J.blank(), name: 'Sam', help: ['plan'] }, {});
-  assert.ok(!brief.includes('voice.md') && !brief.includes('commitments.md') && !brief.includes('connector. Only read'));
+  assert.ok(!brief.includes('voice.md') && !brief.includes('commitments.md') && !brief.includes('Learn how Sam writes'));
   assert.ok(brief.includes('no connectors yet') && brief.includes('none yet'));
   // Pasted writing is given to Claude in the brief, and cut if it is very long.
-  const full = { ...J.blank(), name: 'Sam', help: J.HELP.map((h) => h.id), style: 'paste', pasted: 'Thanks, that works. '.repeat(400) };
+  const full = { ...J.blank(), name: 'Sam', help: J.HELP.map((h) => h.id), paste: true, pasted: 'Thanks, that works. '.repeat(400) };
   const pasted = J.buildBrief(full, {});
   assert.ok(pasted.includes('from this sample of their writing') && pasted.includes('- voice.md:') && pasted.length < 8000, String(pasted.length));
   // Mail was chosen, but nothing for mail is connected, so there is nothing to read from.
-  assert.ok(!J.buildBrief({ ...J.blank(), name: 'Sam', style: 'mail' }, { reach: [] }).includes('voice.md'));
+  assert.ok(!J.buildBrief({ ...J.blank(), name: 'Sam', learn: ['gmail'] }, { reach: [] }).includes('voice.md'));
 });

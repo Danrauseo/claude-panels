@@ -49,7 +49,7 @@
     { id: 'full', words: 'in full detail', brief: 'Write to them in full detail, with your reasoning.' },
   ];
   const WRITES_FOR = [
-    { id: 'own', words: 'in your own style', brief: 'When you write something that goes out in their name, write it the way they write.' },
+    { id: 'own', words: 'in your own style', brief: 'When you write something that goes out in their name, write it the way they write in the place it is going to.' },
     { id: 'neutral', words: 'in a neutral style', brief: 'When you write something that goes out in their name, keep it neutral and plain.' },
   ];
 
@@ -65,14 +65,31 @@
 
   // A new journey, with nothing answered. The answers that have a sensible start are filled in.
   function blank() {
-    return { name: '', work: '', harness: 'manage', folder: '', help: [], helpOther: '', skill: 'daily', confidence: 'steps', folders: [], style: null, pasted: '', writesTo: 'short', writesFor: 'own', never: '' };
+    return { name: '', work: '', harness: 'manage', folder: '', help: [], helpOther: '', skill: 'daily', confidence: 'steps', folders: [], learn: [], paste: false, pasted: '', noWriting: false, writesTo: 'short', writesFor: 'own', never: '' };
   }
 
-  // The kinds of connector that the chosen work needs, each once.
+  // The kinds of connector where a person writes to other people. A chief of staff learns how they write
+  // from these, whatever work was chosen, so they are always among the kinds it looks for.
+  const OUTBOUND = ['mail', 'chat'];
+
+  // The kinds of connector that the chosen work needs, each once, and then the ones it learns writing from.
   function neededKinds(help) {
     const kinds = [];
     for (const h of HELP) if (help.includes(h.id)) for (const k of h.needs) if (!kinds.includes(k)) kinds.push(k);
+    for (const k of OUTBOUND) if (!kinds.includes(k)) kinds.push(k);
     return kinds;
+  }
+
+  // The connected places where the person writes to others, from the rows of the reach step.
+  function writingSources(reach) {
+    return reach.filter((r) => r.state === 'connected' && OUTBOUND.includes(r.kind));
+  }
+  // The ones they chose to let it learn from, and whether it has anything at all to learn from.
+  function chosenSources(j, reach) {
+    return writingSources(reach).filter((r) => j.learn.includes(r.id));
+  }
+  function learnsWriting(j, reach) {
+    return chosenSources(j, reach).length > 0 || Boolean(j.paste && j.pasted.trim());
   }
 
   // The rows of the "What it can reach" step. `connectors` is Claude Code's list, each { name, state } with
@@ -81,6 +98,9 @@
   // is not connected is suggested only when its app is on this Mac, or when nothing of its kind is connected.
   function reachRows(help, connectors, apps) {
     const kinds = neededKinds(help);
+    const forWork = [];
+    for (const h of HELP) if (help.includes(h.id)) forWork.push(...h.needs);
+    const anyOutbound = SERVICES.some((s) => OUTBOUND.includes(s.kind) && connectors.some((c) => c.state === 'connected' && s.match.test(c.name)));
     const found = (s) => connectors.find((c) => s.match.test(c.name));
     const onMac = (s) => Boolean(s.app && apps.some((a) => s.app.test(a)));
     const rows = [];
@@ -94,9 +114,12 @@
         else if (c) rows.push({ ...row(s), state: 'signin', connector: c.name });
         else if (onMac(s)) rows.push({ ...row(s), state: s.plugin ? 'plugin' : 'web', onMac: true }), (suggested = true);
       }
-      // Nothing of this kind is connected or on the Mac, so say what is missing and where to add one.
-      if (!covered && !suggested && !services.some((s) => found(s))) rows.push({ id: `none-${kind}`, kind, name: `No ${KIND_WORDS[kind]} is connected`, state: 'missing' });
+      // Nothing of this kind is connected or on the Mac, so say what is missing and where to add one. A kind
+      // that is only there for learning how they write is not reported by itself.
+      if (!covered && !suggested && !services.some((s) => found(s)) && forWork.includes(kind)) rows.push({ id: `none-${kind}`, kind, name: `No ${KIND_WORDS[kind]} is connected`, state: 'missing' });
     }
+    // With no mail and no chat connected, it has nowhere to learn how they write, which is worth one line.
+    if (!anyOutbound && !rows.some((r) => OUTBOUND.includes(r.kind))) rows.push({ id: 'none-outbound', kind: 'mail', name: 'No mail or chat app is connected', state: 'missing' });
     return rows;
     function row(s) {
       return { id: s.id, kind: s.kind, name: s.name, use: s.use, plugin: s.plugin || null };
@@ -141,7 +164,7 @@
   // What the chief of staff sets up in its own folder, which follows the work that was chosen. Each item is
   // { path, short, what }: `short` is for the portrait, and `what` tells Claude what to put there and why.
   // Nothing here is outside the folder, and nothing here runs by itself.
-  function layout(j, { learnsStyle = Boolean(j.style) } = {}) {
+  function layout(j, { learnsStyle = Boolean(j.learn.length || (j.paste && j.pasted.trim())) } = {}) {
     const has = (id) => j.help.includes(id);
     const items = [
       { path: 'CLAUDE.md', short: 'its instructions', what: 'Your instructions.' },
@@ -155,7 +178,7 @@
       items.push({ path: '.claude/skills/start-of-day/SKILL.md', short: 'a start to the day', what: 'A short skill for planning the day: what to read, and what the plan should hold.' });
       items.push({ path: '.claude/skills/end-of-day/SKILL.md', short: 'an end to the day', what: 'A short skill for closing the day: what got done, what moves to tomorrow, and the note for the journal.' });
     }
-    if (learnsStyle) items.push({ path: 'voice.md', short: 'a guide to how you write', what: 'Your guide to how they write.' });
+    if (learnsStyle) items.push({ path: 'voice.md', short: 'a guide to how you write', what: 'Your guide to how they write. Give each place they write its own section with the register they use there, and one short section on what is common to all of them. Your instructions should say to use the register of the place a piece of writing is going to.' });
     if (has('voice')) items.push({ path: 'drafts/', short: 'your drafts', what: 'Where a draft that goes out in their name is kept until they approve it.' });
     if (has('people')) items.push({ path: 'people/', short: 'notes on people', what: 'One note for each person they work with. Leave it empty. Your instructions must say that these notes are private, and that nothing from them goes into a message, a shared document or any other tool unless they ask for that exact content.' });
     return items;
@@ -165,7 +188,8 @@
   // missing, which is the encouragement to fill it in.
   function portrait(j, { reach = [], folderNames = [] } = {}) {
     const connected = reach.filter((r) => r.state === 'connected').map((r) => r.name);
-    const style = j.style === 'paste' ? 'in your style, from what you pasted' : j.style ? `in your style, learnt from ${j.style === 'chat' ? 'your chat messages' : 'your sent mail'}` : '';
+    const from = [...chosenSources(j, reach).map((r) => r.name), ...(j.paste && j.pasted.trim() ? ['what you pasted'] : [])];
+    const style = from.length ? `in your style, learnt from ${listWords(from)}` : '';
     const work = j.work.trim().replace(/\s+/g, ' ');
     const helps = [...HELP.filter((h) => j.help.includes(h.id)).map((h) => h.short), ...(j.helpOther.trim() ? ['something else'] : [])];
     return [
@@ -203,9 +227,9 @@
     const name = j.name.trim() || 'the user';
     const helps = [...HELP.filter((h) => j.help.includes(h.id)).map((h) => h.label), j.helpOther.trim()].filter(Boolean);
     const connected = reach.filter((r) => r.state === 'connected');
-    const source = j.style === 'mail' ? connected.find((r) => r.kind === 'mail') : j.style === 'chat' ? connected.find((r) => r.kind === 'chat') : null;
-    const pasted = j.style === 'paste' ? j.pasted.trim().slice(0, 2000) : '';
-    const learnsStyle = Boolean(source || pasted);
+    const sources = chosenSources(j, reach);
+    const pasted = j.paste ? j.pasted.trim().slice(0, 2000) : '';
+    const learnsStyle = Boolean(sources.length || pasted);
     const items = layout(j, { learnsStyle });
     const lines = [
       `Claude Panels opened this terminal to set up a chief of staff for ${name}. You are that chief of staff, and this folder is your home. ${name} answered a few questions, and the answers are below. Get to know their work, show them what you will set up, and make nothing before they approve it.`,
@@ -228,8 +252,13 @@
       'Do this in order. Each time you learn something about them, say it in one short plain sentence, because they are watching.'
     );
     const steps = [];
-    if (source) steps.push(`Read about 40 messages that ${name} sent in the last 30 days, with the ${source.name} connector. Only read. Work out how they write: how long, how they open and close, and the words they favour and avoid.`);
-    if (pasted) steps.push(`Work out how ${name} writes from this sample of their writing: how long, how they open and close, and the words they favour and avoid.\n---\n${pasted}\n---`);
+    if (sources.length) {
+      steps.push(
+        `Learn how ${name} writes. Read about 40 messages they sent in the last 30 days in ${sources.length > 1 ? 'each of these, one at a time' : 'this'}: ${listWords(sources.map((r) => r.name))}. Use that app's own connector, and only read. For each one, work out the register they use there: how long, how formal, how they open and close, and the words they favour and avoid.` +
+          (sources.length > 1 ? ' Then say where the registers differ, because people often write one way in mail and another in chat.' : '')
+      );
+    }
+    if (pasted) steps.push(`${sources.length ? 'Also work' : 'Work'} out how ${name} writes from this sample of their writing: how long, how they open and close, and the words they favour and avoid.\n---\n${pasted}\n---`);
     if (folders.length) steps.push('Read the CLAUDE.md or the README at the top of each folder above, if it has one, to learn what the folder is for. Only read, and open nothing else in those folders.');
     steps.push(
       'Show what you will set up, before you make any of it. Use the panels show_draft tool, with a document titled "What I will set up" and the action "Set it up". List every file and folder, each with one line on what it is for. This is the layout for the work they chose:\n' +
@@ -346,5 +375,5 @@
     return `Claude Panels has just finished setting you up as ${name}'s chief of staff, and ${name} has pressed Get started. Read today's note in your journal if there is one. Then welcome them in two or three sentences that say what you know about their work. Finish by calling the panels needs_user tool with three replies, each a first thing you could do for them now, drawn from what your instructions say they need.`;
   }
 
-  return { firstHello, trustKeys, readSetupScreen, HELP, SERVICES, SKILL, CONFIDENCE, WRITES_TO, WRITES_FOR, blank, neededKinds, reachRows, otherConnected, knownFolders, layout, portrait, actParts, buildBrief, listWords };
+  return { firstHello, trustKeys, readSetupScreen, writingSources, chosenSources, learnsWriting, HELP, SERVICES, SKILL, CONFIDENCE, WRITES_TO, WRITES_FOR, blank, neededKinds, reachRows, otherConnected, knownFolders, layout, portrait, actParts, buildBrief, listWords };
 });
