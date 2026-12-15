@@ -852,6 +852,133 @@ const root = path.resolve(__dirname, '../..');
   });
   await tab.waitForTimeout(600);
   say('a terminal with no saved conversation starts again in the same place', await tab.evaluate(() => fake.started && fake.started.resumeId === null && rOwner.running && [...jobs.values()].some((j) => j.title === 'Job R')));
+  // The first-run journey sets up a chief of staff. Here it is opened by hand, as from ⌘K.
+  await tab.evaluate(async () => {
+    for (const p of [...panels]) closePanel(p, { confirmed: true });
+    document.querySelectorAll('.reminder-card').forEach((c) => c.remove());
+    fake.tasks = [];
+    await refreshTasks();
+    const now = Date.now();
+    fake.sessions = [
+      ...Array.from({ length: 3 }, (_, i) => ({ id: `ja${i}`, cwd: '/Users/sam/code/cli', title: 't', updated: now - i })),
+      { id: 'jb', cwd: '/Users/sam/work/board-pack', title: 't', updated: now - 50 },
+      { id: 'jh', cwd: '/Users/sam', title: 't', updated: now },
+    ];
+    fake.reach = { connectors: [{ name: 'claude.ai Gmail', state: 'connected' }, { name: 'claude.ai Trello', state: 'signin' }, { name: 'claude.ai Tally', state: 'connected' }], apps: ['Slack', 'Spotify'], error: null };
+    fake.writes.length = 0;
+    await openJourney();
+  });
+  await tab.waitForTimeout(300);
+  const jm = tab.locator('#journey-main');
+  const fact = (label) => tab.locator('.journey-fact', { has: tab.locator(`span:first-child:text-is("${label}")`) }).locator('span').last();
+  say('the journey opens over the window, and its first screen has no portrait yet', await tab.locator('#journey:not([hidden])').count() === 1 && (await jm.locator('h1').innerText()) === 'Meet your chief of staff' && await tab.locator('#journey-card').isHidden());
+  await tab.locator('#journey-go').click();
+  await tab.locator('#journey-go').click();
+  say('it asks for a name before it goes on', (await jm.locator('.journey-error').innerText()).startsWith('Give your name') && (await jm.locator('h1').innerText()) === 'Who is it working for?');
+  await jm.locator('input').first().fill('Sam');
+  await jm.locator('textarea').fill('I run operations at a housing charity.');
+  say('the portrait fills in as you type, and what is still missing is faint', (await tab.locator('#journey-card h2').innerText()) === "Sam's chief of staff" && (await fact('Your work').innerText()) === 'I run operations at a housing charity.' && await tab.locator('.journey-fact.blank').count() === 4 && await jm.locator('textarea').evaluate((t) => document.activeElement === t));
+  await tab.locator('#journey-go').click();
+  say('a name that another harness already has is refused, with the reason', (await jm.locator('.journey-error').innerText()).startsWith('You already have a harness called manage'), await jm.locator('.journey-error').innerText());
+  await jm.locator('input').nth(1).fill('chief');
+  say('the folder follows the name', (await jm.locator('.journey-note').innerText()).startsWith('It will live in ~/chief.'));
+  await tab.locator('#journey-go').click();
+  await jm.locator('.journey-row', { hasText: 'Keep track of what I have promised' }).click();
+  say('choosing the work adds it to the portrait in the accent colour', (await fact('Helps with').innerText()) === 'your promises' && await tab.locator('.journey-fact.new').count() === 1);
+  await tab.locator('#journey-go').click();
+  await jm.locator('.journey-row', { hasText: 'I am new to it' }).click();
+  await jm.locator('.journey-row', { hasText: 'Let it get on with it' }).click();
+  say('skill and confidence are two answers, and each changes its own line', (await fact('Explains').innerText()) === 'what it is doing as it goes' && (await fact('Checks').innerText()) === 'with you only before something that cannot be undone');
+  await tab.locator('#journey-go').click();
+  await tab.waitForTimeout(300);
+  const reachNames = async () => (await jm.locator('.journey-row > span:first-child').evaluateAll((n) => n.map((x) => x.firstChild.textContent))).join('|');
+  say('it lists only the connectors that serve the chosen work, and suggests an app on the Mac that would', (await reachNames()) === 'Gmail|Slack|Trello' && (await jm.locator('.journey-note').innerText()).startsWith('1 other connector is connected'), await reachNames());
+  await jm.locator('.journey-row', { hasText: 'Trello' }).locator('.btn').click();
+  await tab.waitForTimeout(300);
+  say('Sign in starts the sign-in for that connector, and the row then shows it as connected', await tab.evaluate(() => fake.signedIn === 'claude.ai Trello') && await jm.locator('.journey-row', { hasText: 'Trello' }).locator('.tick').count() === 1 && (await fact('Can reach').innerText()) === 'Gmail and Trello');
+  await jm.locator('.journey-row', { hasText: 'Slack' }).locator('.btn').click();
+  await tab.waitForTimeout(300);
+  say("Connect makes the folder and adds Anthropic's plugin to that folder only", await tab.evaluate(() => fake.plugin.plugin === 'slack@claude-plugins-official' && fake.plugin.folder === '/Users/sam/chief' && fake.madeFolder === '/Users/sam/chief'));
+  await tab.evaluate(() => (fake.pluginResult = { ok: false, error: 'Plugins are managed by your organisation.' }));
+  await jm.locator('.journey-row', { hasText: 'Slack' }).locator('.btn').click();
+  await tab.waitForTimeout(300);
+  say('a plugin that cannot be added says why', (await jm.locator('.journey-error').innerText()) === 'Slack was not connected. Plugins are managed by your organisation.');
+  await tab.locator('#journey-go').click();
+  const folderRows = await jm.locator('.journey-rows').first().locator('.journey-row > span:first-child').evaluateAll((n) => n.map((x) => x.firstChild.textContent));
+  say('it offers the folders already used with Claude, without the home folder', folderRows.join('|') === 'cli|board-pack', folderRows.join('|'));
+  await jm.locator('.journey-row', { hasText: 'board-pack' }).click();
+  say('learning how you write starts from the mail that is already connected', await jm.locator('.journey-row.on', { hasText: 'From the mail you sent, in Gmail' }).count() === 1 && (await fact('Writes').innerText()) === 'in your style, learnt from your sent mail' && (await fact('Hands work to').innerText()) === 'board-pack');
+  await tab.locator('#journey-go').click();
+  say('how it acts is one sentence made from the answers', (await jm.locator('.journey-say').innerText()) === 'It explains what it is doing as it goes, and checks with you only before something that cannot be undone. It writes to you short and plain, and it writes for you in your own style.');
+  await jm.locator('.pick', { hasText: 'short and plain' }).click();
+  await tab.locator('.pick-menu .snooze-item', { hasText: 'in full detail' }).click();
+  await jm.locator('input').fill('email the board');
+  say('a choice in the sentence changes it', (await jm.locator('.journey-say').innerText()).includes('It writes to you in full detail'));
+  await tab.locator('#journey-go').click();
+  await tab.waitForTimeout(600);
+  const made = await tab.evaluate(() => ({
+    step: JOURNEY_STEPS[journey.step], folder: fake.madeFolder, chief: settings.chief, done: settings.journeyDone,
+    harnesses: settings.harnesses.filter((h) => ['chief', 'board-pack'].includes(h.name)).map((h) => `${h.name}=${h.path}`).join(' '),
+    cwd: fake.started.cwd, first: fake.started.firstMessage, panel: journey.panel?.harnessName,
+  }));
+  say('Write it makes the folder, adds the harnesses and opens the first terminal there', made.step === 'meet' && made.folder === '/Users/sam/chief' && made.chief === 'chief' && made.done === true && made.harnesses === 'chief=/Users/sam/chief board-pack=/Users/sam/work/board-pack' && made.cwd === '/Users/sam/chief' && made.panel === 'chief', JSON.stringify({ ...made, first: undefined }));
+  say("the terminal's first message carries the answers", ['for Sam', 'I run operations at a housing charity.', 'They are new to Claude Code', 'They want you to get on with the work', 'in full detail', 'Never do this without asking: email the board', 'What you can reach: Gmail and Trello', 'board-pack (/Users/sam/work/board-pack)', 'with the Gmail connector'].every((t) => made.first.includes(t)), made.first.slice(0, 200));
+  await tab.evaluate(() => (fake.activity[journey.panel.sessionId] = { working: true, line: 'You put the answer first.' }));
+  await tab.waitForTimeout(3300);
+  say('while Claude works, the journey shows the last thing it said', (await tab.locator('#journey-feed span').last().innerText()) === 'You put the answer first.');
+  // Claude shows its instructions as a draft, and the page opens by itself.
+  const chiefDraft = tab.evaluate(() => new Promise((resolve) => {
+    fake.app('jd', 'draft', { from: journey.panel.number, draft: { title: 'Your chief of staff', kind: 'document', text: '# Chief of staff\n\nThis folder is where Sam plans work.', action: 'Create it' }, waitMs: 20000 });
+    const t = setInterval(() => fake.results.jd && (clearInterval(t), resolve(fake.results.jd)), 50);
+  }));
+  await tab.waitForTimeout(1500);
+  say('when the instructions are ready they open as a page to read', await tab.locator('#review-dialog[open]').count() === 1 && (await tab.locator('#review-dialog .review-title').innerText()) === 'Your chief of staff' && (await tab.locator('#review-dialog .btn.primary').innerText()).includes('Create it'));
+  await tab.locator('#review-dialog .btn.primary').click();
+  const chiefAnswer = await chiefDraft;
+  await tab.waitForTimeout(1500);
+  say('Create it answers the draft, and the journey gives way to the terminal', chiefAnswer.answer?.action === 'Create it' && await tab.locator('#journey').isHidden() && await tab.evaluate(() => journey === null && focused?.harnessName === 'chief' && document.getElementById('empty-journey').hidden), JSON.stringify(chiefAnswer));
+  await tab.evaluate(async () => {
+    await saveSettings({ chief: '' });
+    for (const p of [...panels]) closePanel(p, { confirmed: true });
+    updateJourneyButton();
+  });
+  await tab.waitForTimeout(300);
+  say('until a chief of staff is set up, the empty window offers the journey', await tab.locator('#empty-journey').isVisible());
+  await tab.locator('#empty-journey').click();
+  await tab.locator('#journey .link-btn', { hasText: 'Skip for now' }).click();
+  say('Skip for now closes it', await tab.locator('#journey').isHidden());
+
+  // Claude Code asks in the terminal whether a new folder can be trusted. The journey steps aside for it.
+  await tab.evaluate(async () => {
+    fake.folderIsNew = true;
+    await openJourney();
+    Object.assign(journey.a, { name: 'Sam', harness: 'chief2', folder: '/Users/sam/chief2', help: ['plan'] });
+    await startChief();
+    journey.panel.term.write('Accessing workspace:\r\n/Users/sam/chief2\r\nQuick safety check: Is this a project you created or one you trust?\r\n> No, exit\r\n  Yes, I trust this folder\r\n');
+    await new Promise((r) => setTimeout(r, 300));
+    scanApprovals();
+  });
+  await tab.waitForTimeout(300);
+  const trust = await tab.evaluate(() => ({ hidden: journeyEl.hidden, alive: Boolean(journey?.panel), focused: focused?.harnessName, notice: document.querySelector('.opened-notice, .notice')?.innerText || document.body.innerText.match(/Claude Code is asking about the folder[^]*?carries on from there\./)?.[0] || '' }));
+  say('when Claude Code asks whether to trust the new folder, the journey shows the terminal and says what the question is', trust.hidden && trust.alive && trust.focused === 'chief2' && trust.notice.includes('It asks this once for each new folder.') && trust.notice.includes('Panels made ~/chief2 a moment ago, and it is empty.'), JSON.stringify(trust));
+  // The journey is still alive behind the terminal, so the page opens by itself, and afterwards the chief
+  // of staff's first question shows as a card with its replies, though its terminal is the one in use.
+  await tab.evaluate(() => fake.app('jd2', 'draft', { from: journey.panel.number, draft: { title: 'Your chief of staff', kind: 'document', text: '# Chief of staff', action: 'Create it' }, waitMs: 20000 }));
+  await tab.waitForTimeout(1500);
+  say('the page still opens by itself after the terminal has been shown', await tab.locator('#review-dialog[open] .review-title').count() === 1);
+  await tab.locator('#review-dialog .btn.primary').click();
+  await tab.waitForTimeout(1500);
+  await tab.evaluate(() => {
+    window.chiefPanel = focused;
+    fake.writes.length = 0;
+    fake.app('jw', 'wait', { from: focused.number, wait: { need: 'Pick a first thing for me to do.', replies: ['Plan my day today', 'Plan this week'] } });
+  });
+  await tab.waitForTimeout(400);
+  const welcome = await tab.locator('.dock .ask-choices .btn').allInnerTexts();
+  say("the chief of staff's first question shows its replies as buttons", welcome.join('|') === 'Plan my day today|Plan this week|Reply|Dismiss' && await tab.evaluate(() => journey === null && focused === chiefPanel), welcome.join('|'));
+  await tab.locator('.dock .ask-choices .btn.primary').click();
+  await tab.waitForTimeout(400);
+  say('choosing one sends it to that terminal, and later questions there go back to the usual rule', await tab.evaluate(() => fake.writes.some(([id, d]) => id === chiefPanel.ptyId && d === 'Plan my day today') && chiefPanel.welcome === false));
 
   console.log(problems.length ? problems.join('\n') : 'No errors in the window.');
   await browser.close();
