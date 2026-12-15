@@ -45,4 +45,8 @@ contextBridge.exposeInMainWorld('panelsApi', {
   onTaskStart: (fn) => ipcRenderer.on('tasks:start', (_e, id) => fn(id)),
   onTasksRunning: (fn) => ipcRenderer.on('tasks:running', (_e, ids) => fn(ids)),
   tryCheck: (details) => ipcRenderer.invoke('tasks:try', details),
+  journeyReach: () => ipcRenderer.invoke('journey:reach'),
+  journeyFolder: (dir) => ipcRenderer.invoke('journey:folder', dir),
+  journeySignIn: (name) => ipcRenderer.invoke('journey:signin', name),
+  journeyPlugin: (details) => ipcRenderer.invoke('journey:plugin', details),
 });

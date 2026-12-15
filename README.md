@@ -98,6 +98,25 @@ node test/preview/check.js
 | ⌘/ | A window listing every shortcut. ⌘? works too |
 | Shift+Enter | New line in Claude |
 
+## Setting up a chief of staff
+
+Panels works best with one harness that knows your work and hands it out to the others. The first time the app opens, a short journey sets one up around you. You can also open it later from ⌘K, with **Set up a chief of staff**, and the empty window offers it until you have one.
+
+The app draws the questions itself, so answering them costs no tokens. A card on the right is a portrait of your chief of staff. Each answer adds a line to it, and a line that is still missing says what you would gain by filling it in.
+
+1. **Who it works for.** Your name, your work in a sentence or two, and what to call the harness.
+2. **What it should help with.** You choose as many kinds of work as you like.
+3. **How you work with Claude.** How much you have used Claude Code, and how you feel about handing work over, are two separate questions. The first sets how much it explains. The second sets how often it checks with you.
+4. **What it can reach.** Panels asks Claude Code which connectors you have, and looks at the names of the apps in your Applications folder. It lists only the services that serve the work you chose. One that needs a sign-in has a **Sign in** button, which opens the page in your browser. An app that is on the Mac and not connected has a **Connect** button when Anthropic's own plugin list has a plugin for it, and the plugin is added to this harness only.
+5. **Let it look around.** You choose which of the folders you already use with Claude it should know about, and how it should learn the way you write: from mail or chat that is connected, from writing you paste, or not yet.
+6. **How it should act.** One sentence made from your answers, with underlined words you can change.
+
+**Write it** creates the folder, adds it and the folders you chose as harnesses, and opens the chief of staff's first terminal. Claude then reads what you allowed, says what it notices as it goes, and writes its own instructions. They open as a page, which you can change before you press **Create it**. Nothing is saved before that. It finishes with a short welcome and three first things to try, each as a button.
+
+Claude Code asks once whether a new folder can be trusted, and it asks in the terminal. When that happens the journey steps aside and says what the question is. The answer is yours.
+
+What the journey cannot do: it cannot sign in for you, it only knows a short list of well-known services, and it cannot see services you use in a browser. Reading your mail or chat to learn how you write is part of the first session, so it uses your Claude plan and the messages go to Claude as they would in any session.
+
 ## Starting Claude in a harness
 
 A harness is a saved folder with a short name. Each new terminal opens with a text box.

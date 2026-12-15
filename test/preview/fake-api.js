@@ -33,7 +33,8 @@
     getSettings: async () => ({ ...settings }),
     setSettings: async (changes) => Object.assign(settings, changes),
     chooseFolder: async () => null,
-    folderExists: async () => true,
+    // A folder is there unless a check says it is new, and then only once the journey has made it.
+    folderExists: async (dir) => !fake.folderIsNew || fake.madeFolder === dir,
     openFile: async (target) => {
       fake.opened = target;
     },
@@ -80,6 +81,19 @@
     onTasksDue: on('tasksDue'),
     onTasksChanged: on('tasksChanged'),
     onTaskStart: on('taskStart'),
+    // The first-run journey. fake.reach is what Claude Code is said to have, and each action is recorded.
+    journeyReach: async () => fake.reach || { connectors: [], apps: [], error: null },
+    journeyFolder: async (dir) => (fake.madeFolder = dir.replace(/^~/, home)),
+    journeySignIn: async (name) => {
+      fake.signedIn = name;
+      const c = (fake.reach?.connectors || []).find((x) => x.name === name);
+      if (c) c.state = 'connected';
+      return { ok: true };
+    },
+    journeyPlugin: async (details) => {
+      fake.plugin = details;
+      return fake.pluginResult || { ok: true };
+    },
     onTasksRunning: on('tasksRunning'),
     // Try it on the save card: fake.tryResult is what the command is said to have printed.
     tryCheck: async (details) => {

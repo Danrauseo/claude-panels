@@ -12,6 +12,7 @@ const readline = require('readline');
 const { scanChanges } = require('./lib/changes');
 const { createTaskStore } = require('./lib/tasks');
 const { runCommand, cleanCheck, readRun, foundText } = require('./lib/watch');
+const { parseConnectors, installedApps } = require('./lib/connectors');
 
 // A separate settings folder can be set for testing, so a test copy never touches the installed app's settings.
 if (process.env.CLAUDE_PANELS_PROFILE) app.setPath('userData', process.env.CLAUDE_PANELS_PROFILE);
@@ -66,6 +67,8 @@ const DEFAULT_SETTINGS = {
   codeModeSessions: {}, // sessionId -> when it started, for sessions started with Code Mode, which must resume with it
   maxTerminals: 12, // Claude opens no more terminals once this many are open
   maxOpens: 4, // the most terminals Claude may open in any ten minutes
+  journeyDone: false, // the first-run journey has been finished or skipped
+  chief: '', // the name of the harness that the journey set up as the chief of staff
 };
 
 const { readSaved, saveChanged, editedFiles } = require('./lib/settings-file');
@@ -603,6 +606,47 @@ ipcMain.handle('tasks:update', (_e, id, details) => {
   send('tasks:changed');
   return task;
 });
+// ---------- The first-run journey ----------
+
+// The journey sets up a chief of staff. These are the things it asks the app for. Each one runs only when
+// the user reaches that step or presses its button.
+
+// Runs one Claude Code command in the user's own shell, so it finds `claude` the way their terminal does.
+function claudeCommand(args, { cwd = os.homedir(), timeoutMs = 60000 } = {}) {
+  const quoted = args.map((a) => `'${String(a).replace(/'/g, `'\\''`)}'`).join(' ');
+  return runCommand({ shell: userShell, shellArgs: ['-l', '-i', '-c'], command: `claude ${quoted}`, cwd, env: cleanEnv(), timeoutMs });
+}
+
+// The connectors Claude Code has, and the apps on this Mac.
+ipcMain.handle('journey:reach', async () => {
+  const run = await claudeCommand(['mcp', 'list']);
+  const connectors = parseConnectors(run.stdout);
+  const failed = run.error || run.timedOut || (run.code !== 0 && !connectors.length);
+  return { connectors, apps: installedApps(), error: failed ? 'Panels could not ask Claude Code for your connectors.' : null };
+});
+
+// Creates the chief of staff's folder. A folder that is already there is left as it is.
+ipcMain.handle('journey:folder', (_e, dir) => {
+  const full = path.resolve(String(dir || '').replace(/^~(?=$|\/)/, os.homedir()));
+  if (!full.startsWith(os.homedir() + path.sep)) throw new Error('Choose a folder inside your home folder.');
+  fs.mkdirSync(full, { recursive: true });
+  return full;
+});
+
+// Starts the sign-in for a connector. Claude Code opens the page in the browser, and the user signs in there.
+ipcMain.handle('journey:signin', async (_e, name) => {
+  const run = await claudeCommand(['mcp', 'login', String(name)], { timeoutMs: 300000 });
+  return { ok: run.code === 0 && !run.timedOut, error: run.code === 0 ? null : (run.stderr || run.error || 'The sign-in did not finish.').trim().split('\n').pop() };
+});
+
+// Adds one of Anthropic's own plugins to the chief of staff's folder only, so other harnesses do not gain it.
+ipcMain.handle('journey:plugin', async (_e, { plugin, folder }) => {
+  if (!/^[\w-]+@claude-plugins-official$/.test(String(plugin))) throw new Error('Only a plugin from Anthropic\'s own list can be added here.');
+  if (!fs.existsSync(folder)) throw new Error('The folder does not exist yet.');
+  const run = await claudeCommand(['plugin', 'install', plugin, '--scope', 'project'], { cwd: folder, timeoutMs: 180000 });
+  return { ok: run.code === 0 && !run.timedOut, error: run.code === 0 ? null : (run.stderr || run.stdout || run.error || 'The plugin was not added.').trim().split('\n').pop() };
+});
+
 // Try it on the card: runs a check's command once and says what it printed. Only the user's click starts it.
 ipcMain.handle('tasks:try', async (_e, { command, harness, folder }) => {
   const place = findPlace(harness, folder);

@@ -1438,6 +1438,89 @@ dialog.review[open] { display: flex; flex-direction: column; }
   border-radius: var(--r2);
   padding: 6px 8px;
 }
+/* ---------- The first-run journey ---------- */
+
+/* It sits where the empty window's message sits and uses that message's styles: the same title, the same
+   muted text and the same buttons. A step is one question, its rows 6px apart, then the buttons. */
+.journey {
+  position: absolute;
+  inset: 40px 0 28px var(--rail);
+  z-index: 6; /* above the terminals, below the card for what needs you */
+  display: flex;
+  justify-content: center;
+  padding: 7vh 24px 24px;
+  background: var(--bg);
+  overflow-y: auto;
+}
+.journey-inner { display: flex; gap: 64px; align-items: flex-start; margin-block: auto; }
+.journey-main { width: 470px; animation: fade-in var(--slow) ease-out; }
+.journey-main h1 { margin: 0 0 8px; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+.journey-main p { margin: 0 0 18px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.journey-steps { display: flex; gap: 5px; margin-bottom: 14px; }
+.journey-steps i { width: 5px; height: 5px; border-radius: 50%; background: rgb(var(--ink) / 0.16); }
+.journey-steps i.done { background: rgb(var(--ink) / 0.45); }
+.journey-steps i.now { background: var(--accent); }
+.journey-label { color: var(--muted); font-size: 12px; margin: 14px 0 6px; }
+.journey-label:first-of-type { margin-top: 0; }
+.journey-rows { display: flex; flex-direction: column; gap: 6px; }
+.journey-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--r2);
+  padding: 8px 12px;
+}
+button.journey-row { cursor: pointer; }
+button.journey-row:hover { background: var(--btn-hover); }
+.journey-row.on { border-color: var(--accent); }
+.journey-row > span:first-child { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.journey-row small { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.journey-row .tick { color: var(--accent); width: 12px; text-align: center; }
+.journey-row .state { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.journey-row .btn { height: 26px; padding: 0 10px; font-size: 12px; flex: none; }
+.journey-main :is(input[type="text"], textarea) {
+  width: 100%;
+  font: inherit;
+  color: var(--text);
+  background: var(--sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--r2);
+  padding: 8px 12px;
+  line-height: 1.45;
+  resize: vertical;
+}
+.journey-main :is(input, textarea):focus { outline: none; border-color: var(--focus); }
+.journey-note { color: var(--muted); font-size: 12px; line-height: 1.5; margin-top: 10px; }
+.journey-note .link-btn { text-decoration: underline; }
+.journey-say { color: var(--text); font-size: 13px; line-height: 1.7; margin-bottom: 14px; }
+.journey-error { color: var(--wrong); font-size: 12px; margin-top: 10px; }
+.journey-foot { display: flex; gap: 8px; align-items: center; margin-top: 18px; }
+.journey-foot .btn { height: 34px; padding: 0 8px 0 13px; gap: 14px; }
+.journey-foot .link-btn { margin-left: 6px; }
+.journey-feed { display: flex; flex-direction: column; gap: 6px; min-height: 96px; }
+.journey-feed span { color: var(--muted); line-height: 1.5; animation: fade-in var(--slow) ease-out; }
+.journey-feed span:last-child { color: var(--text); }
+
+/* The portrait of the chief of staff. A line that is still missing is faint, and one that has just been
+   learnt is in the accent colour until the next step. */
+.journey-card { width: 290px; background: var(--raised); border-radius: var(--r3); box-shadow: var(--lift-row); padding: 14px 16px 6px; margin-top: 19px; }
+.journey-card[hidden] { display: none; }
+.journey-card h2 { margin: 6px 0 10px; font-size: 13px; font-weight: 600; }
+.journey-fact { display: flex; gap: 12px; padding: 7px 0; border-top: 1px solid var(--border); font-size: 12px; line-height: 1.45; }
+.journey-fact span:first-child { width: 82px; flex: none; color: var(--faint); }
+.journey-fact span:last-child { color: var(--text); overflow-wrap: anywhere; transition: color var(--slow); }
+.journey-fact.blank span:last-child { color: var(--faint); }
+.journey-fact.new span:last-child { color: var(--accent); }
+@media (max-width: 980px) {
+  .journey-card { display: none; }
+}
+
 /* ---------- Checks ---------- */
 
 /* A check is shown with the few styles a card already has: its sentence as body text, and its command and

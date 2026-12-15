@@ -87,7 +87,17 @@
         <button id="empty-new" class="btn primary">New terminal <kbd>⌘N</kbd></button>
         <button id="empty-restore" class="btn" hidden>Resume your sessions <kbd>⌘R</kbd></button>
         <button id="empty-find" class="btn">Find a past session <kbd>⌘K</kbd></button>
+        <button id="empty-journey" class="btn" hidden>Set up a chief of staff</button>
       </div>
+    </div>
+  </section>
+
+  <!-- The first-run journey, which sets up a chief of staff. One question at a time on the left, and a
+       card on the right that fills in with what the chief of staff knows so far. -->
+  <section id="journey" class="journey" hidden>
+    <div class="journey-inner">
+      <div id="journey-main" class="journey-main"></div>
+      <aside id="journey-card" class="journey-card" aria-label="Your chief of staff so far"></aside>
     </div>
   </section>
 
@@ -374,6 +384,7 @@
   <script src="tree.js"></script>
   <script src="prompt.js"></script>
   <script src="textdiff.js"></script>
+  <script src="journey.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

@@ -822,6 +822,7 @@ function actionEntries(words) {
     ['Restart Claude in this terminal', '', () => restartPanel(focused)],
     ['Settings', '⌘,', () => openSettings()],
     ['Scheduled tasks', '', () => openTasks()],
+    ['Set up a chief of staff', '', openJourney],
     ['Keyboard shortcuts', '⌘/', toggleShortcuts],
     ['Check for updates', '', checkUpdateNow],
   ];
@@ -3041,7 +3042,10 @@ function sweepWaits() {
     if (w.turn === 0 && working) w.turn = 1;
     else if (w.turn === 1 && !working) w.turn = 2;
     else if (w.turn === 2 && working) gone = true; // you have carried on in that terminal
-    if (gone) waits.splice(waits.indexOf(w), 1);
+    if (gone) {
+      waits.splice(waits.indexOf(w), 1);
+      p.welcome = false;
+    }
   }
   // A turn that ended on a question, with nothing else to tell you. Each such turn is looked at once.
   // A terminal that another terminal opened reports to that terminal, so its closing question is for
@@ -3062,6 +3066,7 @@ function answerWait(item, how) {
   if (typeof how === 'object' && !say) return;
   const i = waits.indexOf(item.wait);
   if (i >= 0) waits.splice(i, 1);
+  item.panel.welcome = false;
   if (say) sendToTerminal(item.panel, say);
   afterAnswer();
 }
@@ -3308,6 +3313,7 @@ function scanApprovals() {
   }
   sweepWaits();
   sweepFinds();
+  sweepJourney();
   for (const p of panels) {
     // A terminal that is showing you a draft, or has stopped to wait for you, needs you too, though its
     // screen has no prompt.
@@ -3630,9 +3636,11 @@ function itemSummary(item) {
 // for each of the others. A prompt in the terminal you are using is not repeated as a card.
 function drawDock() {
   const seen = (p) => visiblePanels().includes(p) || p === peeked;
-  const useBody = view !== 'grid' || !focused || !seen(focused);
+  // During the journey the terminals are covered, so the card sits over the window.
+  const useBody = (journeyOpen() && !journeyEl.hidden) || view !== 'grid' || !focused || !seen(focused);
   // A prompt or a result from the terminal you are using is already in front of you, so it gets no card.
-  const own = (i) => (i.kind === 'prompt' || i.kind === 'result' || i.kind === 'wait') && i.panel === focused && !useBody;
+  // The chief of staff's first question is the exception: its replies are the first things to try.
+  const own = (i) => (i.kind === 'prompt' || i.kind === 'result' || i.kind === 'wait') && i.panel === focused && !useBody && !(i.kind === 'wait' && i.panel.welcome && i.wait.replies.length);
   const items = reviewDialog.open ? [] : reviewItems().filter((i) => !own(i));
   if (!items.length) {
     dock.remove();
@@ -4885,6 +4893,9 @@ function updateTitles() {
     await saveSettings({ updateNote: null });
     showNotice('The update put your own edits aside', asideText(note), 120000);
   }
+  // The journey opens by itself only for someone new: no harnesses, nothing to resume, and never seen.
+  updateJourneyButton();
+  if (!settings.journeyDone && !settings.harnesses.length && !panels.length && !restorable.length) openJourney();
 })();
 
 function asideText(note) {
@@ -5730,3 +5741,468 @@ function checkFields(c, field, input) {
   field('Command', command);
   return { read: () => ({ ...c, looksFor: looksFor.value, command: command.value }) };
 }
+
+// ---------- The first-run journey ----------
+
+// The first time the app opens, a journey sets up a chief of staff: one harness that knows the person's
+// work and hands it out to the others. The app draws the questions itself, so they cost no tokens. The
+// answers then go to one Claude session, in the new harness, which gets to know the work, writes its own
+// instructions and shows them as a page to approve. The card on the right is a portrait of the chief of
+// staff, and each answer adds to it. The journey can be opened again from ⌘K.
+const journeyEl = document.getElementById('journey');
+const journeyMain = document.getElementById('journey-main');
+const journeyCard = document.getElementById('journey-card');
+const JOURNEY_STEPS = ['begin', 'you', 'help', 'work', 'reach', 'look', 'act', 'meet'];
+const CONNECTORS_PAGE = 'https://claude.ai/settings/connectors';
+let journey = null; // { step, a, reach, sessions, shown, error, busy, panel, feed }
+
+const journeyOpen = () => Boolean(journey);
+const journeyStep = () => JOURNEY_STEPS[journey.step];
+
+async function openJourney() {
+  if (journey) return;
+  const a = PanelsJourney.blank();
+  a.folder = `${settings.home}/${a.harness}`;
+  journey = { step: 0, a, reach: null, sessions: [], shown: {}, error: '', busy: '', panel: null, feed: [], folderChosen: false };
+  journeyEl.hidden = false;
+  drawJourney();
+  journey.sessions = await api.listSessions();
+}
+
+function closeJourney() {
+  if (!journey) return;
+  const panel = journey.panel;
+  journey = null;
+  journeyEl.hidden = true;
+  document.querySelectorAll('.pick-menu').forEach((m) => m.remove());
+  if (!settings.journeyDone) saveSettings({ journeyDone: true });
+  updateJourneyButton();
+  drawDock();
+  if (panel && panels.includes(panel)) showPanel(panel);
+  else setFocus(focused);
+}
+
+// The empty window offers the journey until a chief of staff has been set up.
+function updateJourneyButton() {
+  document.getElementById('empty-journey').hidden = Boolean(settings.chief);
+}
+
+function journeyGo(step) {
+  journey.step = Math.max(0, Math.min(JOURNEY_STEPS.length - 1, step));
+  journey.error = '';
+  // The portrait marks what this step adds, so remember how it stood when the step began.
+  journey.shown = Object.fromEntries(journeyFacts().map(([k, v]) => [k, v]));
+  drawJourney();
+  if (journeyStep() === 'reach' && !journey.reach) loadReach();
+}
+
+async function loadReach() {
+  journey.busy = 'reach';
+  drawJourney();
+  let reach;
+  try {
+    reach = await api.journeyReach();
+  } catch (err) {
+    reach = { connectors: [], apps: [], error: plainError(err) };
+  }
+  if (!journey) return;
+  journey.reach = reach;
+  journey.busy = '';
+  // Learn how they write from what is already connected, unless they have chosen otherwise.
+  const kinds = reachRowsNow().filter((r) => r.state === 'connected').map((r) => r.kind);
+  if (!journey.a.style) journey.a.style = kinds.includes('mail') ? 'mail' : kinds.includes('chat') ? 'chat' : null;
+  drawJourney();
+}
+
+const reachRowsNow = () => (journey.reach ? PanelsJourney.reachRows(journey.a.help, journey.reach.connectors, journey.reach.apps) : []);
+const journeyFolders = () => PanelsJourney.knownFolders(journey.sessions, { home: settings.home, own: journey.a.folder });
+const journeyFacts = () => PanelsJourney.portrait(journey.a, { reach: reachRowsNow(), folderNames: journey.a.folders.map((p) => harnessNameFor(p)) });
+
+// The name a folder has as a harness, or would be given.
+function harnessNameFor(dir) {
+  return settings.harnesses.find((h) => h.path === dir)?.name || slug(baseName(dir)) || 'folder';
+}
+
+function drawPortrait() {
+  const step = journeyStep();
+  journeyCard.hidden = step === 'begin';
+  if (journeyCard.hidden) return;
+  const a = journey.a;
+  const title = el('h2', null, a.name.trim() ? `${a.name.trim()}'s chief of staff` : 'Your chief of staff');
+  const facts = journeyFacts().map(([label, value, blank]) => {
+    const fact = el('div', 'journey-fact' + (blank ? ' blank' : journey.shown[label] !== undefined && journey.shown[label] !== value ? ' new' : ''));
+    fact.append(el('span', null, label), el('span', null, value));
+    return fact;
+  });
+  journeyCard.replaceChildren(harnessPill(slug(a.harness) || 'manage'), title, ...facts);
+}
+
+function drawJourney() {
+  if (!journey) return;
+  const step = journeyStep();
+  const a = journey.a;
+  const J = PanelsJourney;
+  const parts = [];
+  const add = (...nodes) => parts.push(...nodes);
+  const dots = el('div', 'journey-steps');
+  // One dot for each question. The first screen and the last have no question of their own.
+  for (let i = 1; i <= 6; i++) dots.append(el('i', step === 'meet' || i < journey.step ? 'done' : i === journey.step ? 'now' : ''));
+  add(dots);
+
+  const row = (label, note, { on = false, right = null, click = null } = {}) => {
+    const r = el(click ? 'button' : 'div', 'journey-row' + (on ? ' on' : ''));
+    if (click) {
+      r.type = 'button';
+      r.setAttribute('aria-pressed', String(on));
+      r.addEventListener('click', click);
+    }
+    const text = el('span');
+    text.append(label);
+    if (note) text.append(typeof note === 'string' ? el('small', null, note) : note);
+    r.append(text, right || el('span', 'tick', on ? '✓' : ''));
+    return r;
+  };
+  const rows = (...list) => {
+    const box = el('div', 'journey-rows');
+    box.append(...list);
+    return box;
+  };
+  const field = (tag, value, placeholder, onInput) => {
+    const input = el(tag);
+    if (tag === 'input') input.type = 'text';
+    else input.rows = 3;
+    input.value = value;
+    input.placeholder = placeholder;
+    input.spellcheck = tag !== 'input';
+    input.addEventListener('input', () => {
+      onInput(input.value);
+      drawPortrait();
+    });
+    return input;
+  };
+  const choose = (change) => () => {
+    change();
+    drawJourney();
+  };
+  let main = ['Continue', () => journeyGo(journey.step + 1)];
+  const links = step === 'begin' ? [['Skip for now', closeJourney]] : [['Back', () => journeyGo(journey.step - 1)]];
+
+  if (step === 'begin') {
+    add(
+      el('h1', null, 'Meet your chief of staff'),
+      el('p', null, 'Panels works best with one harness that knows your work and hands it out to the rest. This sets one up around you. It takes about five minutes, and you read what it writes before anything is saved.')
+    );
+    main[0] = 'Begin';
+  } else if (step === 'you') {
+    add(el('h1', null, 'Who is it working for?'), el('p', null, 'It reads this every time it starts, so say what would help a new assistant on their first day.'));
+    add(el('div', 'journey-label', 'Your name'), field('input', a.name, 'Sam', (v) => (a.name = v)));
+    add(el('div', 'journey-label', 'Your work, in a sentence or two'), field('textarea', a.work, 'I run operations at a housing charity. I look after the board papers, the suppliers and a team of six.', (v) => (a.work = v)));
+    add(
+      el('div', 'journey-label', 'What to call it'),
+      field('input', a.harness, 'manage', (v) => {
+        a.harness = v;
+        if (!journey.folderChosen) a.folder = `${settings.home}/${slug(v) || 'manage'}`;
+        where.firstChild.textContent = `It will live in ${tildePath(a.folder)}. `;
+      })
+    );
+    const where = el('div', 'journey-note', `It will live in ${tildePath(a.folder)}. `);
+    const change = el('button', 'link-btn', 'Choose another folder');
+    change.type = 'button';
+    change.addEventListener('click', async () => {
+      const dir = await api.chooseFolder();
+      if (!dir || !journey) return;
+      a.folder = dir;
+      journey.folderChosen = true;
+      drawJourney();
+    });
+    where.append(change);
+    add(where);
+    main[1] = () => {
+      const name = slug(a.harness);
+      const taken = settings.harnesses.find((h) => h.name === name && h.path !== a.folder);
+      if (!a.name.trim()) journey.error = 'Give your name, so it knows who it works for.';
+      else if (!name) journey.error = 'Give it a name made of letters or numbers.';
+      else if (taken) journey.error = `You already have a harness called ${name}, in ${tildePath(taken.path)}. Choose another name.`;
+      else return journeyGo(journey.step + 1);
+      drawJourney();
+    };
+  } else if (step === 'help') {
+    add(el('h1', null, 'What should it help you with?'), el('p', null, 'Choose as many as you like. Panels only suggests connecting what this work needs.'));
+    const list = J.HELP.map((h) =>
+      row(h.label, '', {
+        on: a.help.includes(h.id),
+        click: choose(() => {
+          a.help = a.help.includes(h.id) ? a.help.filter((x) => x !== h.id) : [...a.help, h.id];
+        }),
+      })
+    );
+    add(rows(...list, field('input', a.helpOther, 'Something else', (v) => (a.helpOther = v))));
+    main[1] = () => {
+      if (!a.help.length && !a.helpOther.trim()) {
+        journey.error = 'Choose at least one, or say what else.';
+        return drawJourney();
+      }
+      journeyGo(journey.step + 1);
+    };
+  } else if (step === 'work') {
+    add(el('h1', null, 'How do you like to work with Claude?'), el('p', null, 'This sets how much it explains and how often it checks with you. Neither answer is the better one, and you can change both later.'));
+    add(el('div', 'journey-label', 'How much have you used Claude Code?'), rows(...J.SKILL.map((s) => row(s.label, '', { on: a.skill === s.id, click: choose(() => (a.skill = s.id)) }))));
+    add(el('div', 'journey-label', 'How do you feel about handing work over to it?'), rows(...J.CONFIDENCE.map((c) => row(c.label, '', { on: a.confidence === c.id, click: choose(() => (a.confidence = c.id)) }))));
+  } else if (step === 'reach') {
+    add(el('h1', null, 'What it can reach'));
+    if (journey.busy === 'reach') {
+      add(el('p', null, 'Panels is asking Claude Code which connectors you have. This takes a few seconds.'));
+    } else {
+      add(el('p', null, 'Panels looked at the connectors on your Claude account and the apps on this Mac. These are the ones that serve the work you chose. Connect what it needs, and leave the rest.'));
+      const list = reachRowsNow().map((r) => reachRow(r, row));
+      if (list.length) add(rows(...list));
+      else add(el('div', 'journey-note', a.help.length ? 'The work you chose needs no connectors.' : 'Nothing is suggested, because you chose no work from the list.'));
+      const others = journey.reach ? J.otherConnected(a.help, journey.reach.connectors).length : 0;
+      const note = el('div', 'journey-note');
+      if (journey.reach?.error) note.append(`${journey.reach.error} You can carry on and connect things later. `);
+      else if (others) note.append(`${others} other ${others === 1 ? 'connector is' : 'connectors are'} connected, and it does not need ${others === 1 ? 'it' : 'them'} for this work. `);
+      const again = el('button', 'link-btn', 'Look again');
+      again.type = 'button';
+      again.addEventListener('click', loadReach);
+      note.append(again);
+      add(note);
+    }
+  } else if (step === 'look') {
+    add(el('h1', null, 'Let it look around'), el('p', null, 'The more it knows, the less you have to explain. It is told to read only what you choose here, and to change nothing.'));
+    const folders = journeyFolders();
+    add(el('div', 'journey-label', 'The folders you already use with Claude'));
+    if (folders.length) {
+      add(
+        rows(
+          ...folders.map((f) =>
+            row(harnessNameFor(f.path), `${tildePath(f.path)}, ${f.sessions} past ${f.sessions === 1 ? 'session' : 'sessions'}`, {
+              on: a.folders.includes(f.path),
+              click: choose(() => (a.folders = a.folders.includes(f.path) ? a.folders.filter((p) => p !== f.path) : [...a.folders, f.path])),
+            })
+          )
+        )
+      );
+      add(el('div', 'journey-note', 'It reads the instructions at the top of each folder you choose, and can hand work to them.'));
+    } else {
+      add(el('div', 'journey-note', 'Panels found none on this Mac yet. You can tell it about your folders later.'));
+    }
+    const connected = reachRowsNow().filter((r) => r.state === 'connected');
+    const mail = connected.find((r) => r.kind === 'mail');
+    const chat = connected.find((r) => r.kind === 'chat');
+    add(el('div', 'journey-label', 'How you write'));
+    const styles = [];
+    if (mail) styles.push(row(`From the mail you sent, in ${mail.name}`, 'It reads about 40 messages from the last 30 days.', { on: a.style === 'mail', click: choose(() => (a.style = 'mail')) }));
+    if (chat) styles.push(row(`From your messages in ${chat.name}`, 'It reads about 40 messages from the last 30 days.', { on: a.style === 'chat', click: choose(() => (a.style = 'chat')) }));
+    styles.push(row('From writing I paste here', '', { on: a.style === 'paste', click: choose(() => (a.style = 'paste')) }));
+    styles.push(row('Not now', 'It will write like Claude until it has learnt how you write.', { on: !a.style, click: choose(() => (a.style = null)) }));
+    add(rows(...styles));
+    if (a.style === 'paste') {
+      const pasted = field('textarea', a.pasted, 'Paste two or three messages or paragraphs you wrote.', (v) => (a.pasted = v));
+      pasted.rows = 5;
+      pasted.style.marginTop = '6px';
+      add(pasted);
+    }
+    if (a.style === 'mail' || a.style === 'chat') add(el('div', 'journey-note', 'Reading them is part of its first session, so it uses your Claude plan like any other work, and the messages go to Claude as they would in any session.'));
+  } else if (step === 'act') {
+    add(el('h1', null, 'How it should act'), el('p', null, 'This comes from your answers. Click an underlined word to change it.'));
+    const say = el('div', 'journey-say');
+    for (const part of J.actParts(a)) {
+      if (typeof part === 'string') {
+        say.append(part);
+        continue;
+      }
+      const b = el('button', 'pick', part.text);
+      b.type = 'button';
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        pickMenu(b, part.options, a[part.key], (value) => {
+          a[part.key] = value;
+          drawJourney();
+        });
+      });
+      say.append(b);
+    }
+    add(say, field('input', a.never, 'Anything it should never do without asking', (v) => (a.never = v)));
+    add(el('div', 'journey-note', `Write it creates ${tildePath(a.folder)} and opens its first terminal there. Claude then writes its instructions, and you read them before they are saved.`));
+    main = ['Write it', startChief];
+  } else if (step === 'meet') {
+    add(el('h1', null, 'Getting to know you'), el('p', null, 'It is reading and writing now, in its own terminal. When its instructions are ready, they open here as a page for you to read.'));
+    const feed = el('div', 'journey-feed');
+    feed.id = 'journey-feed';
+    add(feed);
+    main = ['Watch it work', revealChief];
+    links.length = 0;
+  }
+
+  if (journey.error) add(el('div', 'journey-error', journey.error));
+  const foot = el('div', 'journey-foot');
+  const go = el('button', 'btn primary');
+  go.type = 'button';
+  go.id = 'journey-go';
+  go.append(main[0], el('kbd', null, '⏎'));
+  go.disabled = Boolean(journey.busy);
+  go.addEventListener('click', main[1]);
+  foot.append(go);
+  for (const [label, run] of links) {
+    const link = el('button', 'link-btn', label);
+    link.type = 'button';
+    link.addEventListener('click', run);
+    foot.append(link);
+  }
+  add(foot);
+  // A redraw keeps the place in a box that is being typed in.
+  const typing = document.activeElement && journeyMain.contains(document.activeElement) ? [...journeyMain.querySelectorAll('input, textarea')].indexOf(document.activeElement) : -1;
+  journeyMain.replaceChildren(...parts);
+  journeyMain.dataset.step = step;
+  if (typing >= 0) journeyMain.querySelectorAll('input, textarea')[typing]?.focus();
+  else if (step === 'you' && !a.name) journeyMain.querySelector('input')?.focus();
+  drawPortrait();
+  drawJourneyFeed();
+}
+
+// One row of the reach step: a service that serves the chosen work, and what can be done about it here.
+function reachRow(r, row) {
+  const act = (label, run) => {
+    const b = el('button', 'btn', journey.busy === r.id ? 'Waiting for you' : label);
+    b.type = 'button';
+    b.disabled = Boolean(journey.busy);
+    b.addEventListener('click', async () => {
+      journey.busy = r.id;
+      journey.error = '';
+      drawJourney();
+      let out;
+      try {
+        out = await run();
+      } catch (err) {
+        out = { ok: false, error: plainError(err) };
+      }
+      if (!journey) return;
+      journey.busy = '';
+      if (out && out.ok === false) {
+        journey.error = `${r.name} was not connected. ${out.error || ''}`.trim();
+        return drawJourney();
+      }
+      loadReach();
+    });
+    return b;
+  };
+  const onWeb = () => {
+    const b = el('button', 'btn', 'Add on claude.ai');
+    b.type = 'button';
+    b.addEventListener('click', () => api.openFile(CONNECTORS_PAGE));
+    return b;
+  };
+  if (r.state === 'connected') return row(r.name, r.use, { right: el('span', 'tick', '✓') });
+  if (r.state === 'signin') return row(r.name, 'It needs you to sign in. The page opens in your browser.', { right: act('Sign in', () => api.journeySignIn(r.connector)) });
+  if (r.state === 'plugin') {
+    return row(r.name, `${r.name} is on this Mac and is not connected. This adds Anthropic's ${r.name} plugin to this harness only.`, {
+      right: act('Connect', async () => api.journeyPlugin({ plugin: r.plugin, folder: await api.journeyFolder(journey.a.folder) })),
+    });
+  }
+  if (r.state === 'web') return row(r.name, `${r.name} is on this Mac and is not connected. Add it on claude.ai, then look again.`, { right: onWeb() });
+  return row(r.name, 'Add one on claude.ai if you want its help with this, then look again.', { right: onWeb() });
+}
+
+// Creates the harness and opens its first terminal with the brief. From here Claude does the work, and
+// each thing it wants to read or save asks in the usual way.
+async function startChief() {
+  const a = journey.a;
+  journey.busy = 'start';
+  journey.error = '';
+  drawJourney();
+  try {
+    journey.madeFolder = !(await api.folderExists(a.folder));
+    const folder = await api.journeyFolder(a.folder);
+    const name = slug(a.harness) || 'manage';
+    await addHarness(name, folder);
+    // The folders it may hand work to become harnesses too, so it can open terminals in them by name.
+    const folders = [];
+    for (const dir of a.folders) {
+      let known = settings.harnesses.find((h) => h.path === dir);
+      if (!known) {
+        let free = slug(baseName(dir)) || 'folder';
+        for (let n = 2; settings.harnesses.some((h) => h.name === free); n++) free = `${slug(baseName(dir)) || 'folder'}-${n}`;
+        await addHarness(free, dir);
+        known = { name: free, path: dir };
+      }
+      folders.push({ name: known.name, path: dir });
+    }
+    await saveSettings({ chief: name, journeyDone: true });
+    const panel = addPanel();
+    panel.welcome = true; // its first question shows as a card, though its terminal is in front
+    await launch(panel, folder, { title: 'Chief of staff', harnessName: name, firstMessage: PanelsJourney.buildBrief(a, { folders, reach: reachRowsNow() }) });
+    if (panel.ptyId === null) {
+      closePanel(panel, { confirmed: true });
+      throw new Error('The new terminal could not start Claude.');
+    }
+    journey.panel = panel;
+    journey.busy = '';
+    saveWorkspace();
+    journeyGo(JOURNEY_STEPS.indexOf('meet'));
+  } catch (err) {
+    journey.busy = '';
+    journey.error = plainError(err);
+    drawJourney();
+  }
+}
+
+// Runs once a second with the scan for prompts, while the chief of staff is writing its instructions. It
+// shows what Claude last said, opens the page when the draft arrives, and ends the journey once that draft
+// has been answered.
+function sweepJourney() {
+  if (!journey?.panel) return;
+  const p = journey.panel;
+  if (!panels.includes(p)) return closeJourney();
+  // Claude Code asks once whether a new folder can be trusted, and it asks in the terminal. The journey
+  // covers the terminal, so it steps aside and says what the question is. The answer is the user's.
+  if (!journey.revealed && /one you trust\?|I trust this folder/i.test(screenText(p))) {
+    revealChief();
+    const why = journey.madeFolder ? `Panels made ${tildePath(p.cwd)} a moment ago, and it is empty.` : `It is asking about ${tildePath(p.cwd)}.`;
+    showNotice('Claude Code is asking about the folder', `It asks this once for each new folder. ${why} Answer in the terminal, and the setup carries on from there.`, 60000);
+  }
+  const line = p.activity?.line;
+  if (line && journey.feed[journey.feed.length - 1] !== line) {
+    journey.feed.push(line);
+    journey.feed = journey.feed.slice(-4);
+    drawJourneyFeed();
+  }
+  const draft = drafts.find((d) => d.panel === p);
+  if (draft && !journey.draftSeen) {
+    journey.draftSeen = draft.id;
+    openReview('d' + draft.id);
+  } else if (journey.draftSeen && !draft && !reviewDialog.open) {
+    closeJourney();
+  }
+}
+
+// Shows the chief of staff's terminal while it works. The journey stays alive behind it, so the page
+// with its instructions still opens by itself.
+function revealChief() {
+  if (!journey?.panel) return;
+  journey.revealed = true;
+  journeyEl.hidden = true;
+  showPanel(journey.panel);
+}
+
+// The text on a terminal's screen, even if it has been scrolled up.
+function screenText(p) {
+  if (!p.term) return '';
+  const b = p.term.buffer.active;
+  const rows = [];
+  for (let y = 0; y < p.term.rows; y++) rows.push(b.getLine(b.baseY + y)?.translateToString(true) ?? '');
+  return rows.join('\n');
+}
+
+function drawJourneyFeed() {
+  const feed = document.getElementById('journey-feed');
+  if (!feed || !journey) return;
+  const lines = journey.feed.length ? journey.feed : ['Starting its first session.'];
+  feed.replaceChildren(...lines.map((l) => el('span', null, l)));
+}
+
+journeyEl.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.isComposing || e.shiftKey || e.target.tagName === 'TEXTAREA' || e.target.closest('.journey-row, .link-btn, .pick')) return;
+  e.preventDefault();
+  document.getElementById('journey-go')?.click();
+});
+document.getElementById('empty-journey').addEventListener('click', openJourney);
