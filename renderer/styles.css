@@ -1500,9 +1500,9 @@ button.journey-row:hover { background: var(--btn-hover); }
 .journey-note .link-btn { text-decoration: underline; }
 .journey-say { color: var(--text); font-size: 13px; line-height: 1.7; margin-bottom: 14px; }
 .journey-error { color: var(--wrong); font-size: 12px; margin-top: 10px; }
-.journey-foot { display: flex; gap: 8px; align-items: center; margin-top: 18px; }
+.journey-foot { display: flex; flex-wrap: wrap; gap: 10px 8px; align-items: center; margin-top: 18px; }
 .journey-foot .btn { height: 34px; padding: 0 8px 0 13px; gap: 14px; }
-.journey-foot .link-btn { margin-left: 6px; }
+.journey-foot .link-btn { margin-left: 6px; white-space: nowrap; }
 /* The way back into the setup session is there for those who want it, and does not ask to be pressed. */
 .journey-foot .btn.quiet { opacity: 0.55; }
 .journey-foot .btn.quiet:hover { opacity: 0.85; }

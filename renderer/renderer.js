@@ -5753,7 +5753,7 @@ function checkFields(c, field, input) {
 const journeyEl = document.getElementById('journey');
 const journeyMain = document.getElementById('journey-main');
 const journeyCard = document.getElementById('journey-card');
-const JOURNEY_STEPS = ['begin', 'ready', 'you', 'help', 'work', 'reach', 'look', 'act', 'meet', 'done'];
+const JOURNEY_STEPS = ['begin', 'ready', 'you', 'help', 'work', 'reach', 'look', 'sure', 'act', 'meet', 'done'];
 const JOURNEY_QUESTIONS = ['you', 'help', 'work', 'reach', 'look', 'act']; // the steps that have a dot
 const CLAUDE_CODE_PAGE = 'https://code.claude.com/docs/en/setup';
 const CONNECTORS_PAGE = 'https://claude.ai/settings/connectors';
@@ -5819,6 +5819,9 @@ function journeyGo(step) {
   journey.step = Math.max(0, Math.min(JOURNEY_STEPS.length - 1, step));
   // The step about Claude Code only shows when something is missing.
   if (journeyStep() === 'ready' && claudeReady()) journey.step += back ? -1 : 1;
+  // The step that asks whether they are sure only shows on the way forward, when the chief of staff has
+  // nothing to learn their writing from and they have not already said to carry on without it.
+  if (journeyStep() === 'sure' && (back || journey.a.noWriting || PanelsJourney.learnsWriting(journey.a, reachRowsNow()))) journey.step += back ? -1 : 1;
   journey.error = '';
   // The portrait marks what this step adds, so remember how it stood when the step began.
   journey.shown = Object.fromEntries(journeyFacts().map(([k, v]) => [k, v]));
@@ -5875,7 +5878,7 @@ function drawJourney() {
   const add = (...nodes) => parts.push(...nodes);
   const dots = el('div', 'journey-steps');
   // One dot for each question. The first screen and the last have no question of their own.
-  const at = JOURNEY_QUESTIONS.indexOf(step);
+  const at = JOURNEY_QUESTIONS.indexOf(step === 'sure' ? 'look' : step);
   const after = step === 'meet' || step === 'done';
   JOURNEY_QUESTIONS.forEach((_, i) => dots.append(el('i', after || (at >= 0 && i < at) ? 'done' : i === at ? 'now' : '')));
   add(dots);
@@ -5916,6 +5919,7 @@ function drawJourney() {
     drawJourney();
   };
   let main = ['Continue', () => journeyGo(journey.step + 1)];
+  let quiet = null; // a button that is there for those who want it, and does not ask to be pressed
   const links = step === 'begin' ? [['Skip for now', closeJourney]] : [['Back', () => journeyGo(journey.step - 1)]];
 
   if (step === 'begin' && journey.have) {
@@ -5983,6 +5987,8 @@ function drawJourney() {
       drawJourney();
     };
     main[0] = 'Check again';
+    // While Claude Code's own screens are showing, their buttons are the ones to press.
+    if (setting) main = null;
   } else if (step === 'you') {
     add(el('h1', null, 'Who is it working for?'), el('p', null, 'It reads this every time it starts, so say what would help a new assistant on their first day.'));
     add(el('div', 'journey-label', 'Your name'), field('input', a.name, 'Sam', (v) => (a.name = v)));
@@ -6076,24 +6082,46 @@ function drawJourney() {
     } else {
       add(el('div', 'journey-note', 'Panels found none on this Mac yet. You can tell it about your folders later.'));
     }
-    const connected = reachRowsNow().filter((r) => r.state === 'connected');
-    const mail = connected.find((r) => r.kind === 'mail');
-    const chat = connected.find((r) => r.kind === 'chat');
+    // Every connected place where they write to people is offered, because people often write one way
+    // in mail and another in chat. Reading someone's messages is theirs to choose, so none starts ticked.
+    const sources = J.writingSources(reachRowsNow());
     add(el('div', 'journey-label', 'How you write'));
-    const styles = [];
-    if (mail) styles.push(row(`From the mail you sent, in ${mail.name}`, 'It reads about 40 messages from the last 30 days.', { on: a.style === 'mail', click: choose(() => (a.style = 'mail')) }));
-    if (chat) styles.push(row(`From your messages in ${chat.name}`, 'It reads about 40 messages from the last 30 days.', { on: a.style === 'chat', click: choose(() => (a.style = 'chat')) }));
-    styles.push(row('From writing I paste here', '', { on: a.style === 'paste', click: choose(() => (a.style = 'paste')) }));
-    // Reading someone's messages is theirs to choose, so nothing here is chosen for them.
-    styles.push(row('Not now', 'It will write like Claude until it has learnt how you write.', { on: !a.style, click: choose(() => (a.style = null)) }));
+    const toggle = (id) => choose(() => {
+      a.learn = a.learn.includes(id) ? a.learn.filter((x) => x !== id) : [...a.learn, id];
+      a.noWriting = false;
+    });
+    const styles = sources.map((r) => row(r.name, r.kind === 'mail' ? 'The mail you sent in the last 30 days, about 40 messages.' : 'Your messages from the last 30 days, about 40 of them.', { on: a.learn.includes(r.id), click: toggle(r.id) }));
+    styles.push(row('Writing I paste here', '', { on: a.paste, click: choose(() => ((a.paste = !a.paste), (a.noWriting = false))) }));
     add(rows(...styles));
-    if (a.style === 'paste') {
+    if (a.paste) {
       const pasted = field('textarea', a.pasted, 'Paste two or three messages or paragraphs you wrote.', (v) => (a.pasted = v));
       pasted.rows = 5;
       pasted.style.marginTop = '6px';
       add(pasted);
     }
-    if (a.style === 'mail' || a.style === 'chat') add(el('div', 'journey-note', 'Reading them is part of its first session, so it uses your Claude plan like any other work, and the messages go to Claude as they would in any session.'));
+    const chosen = J.chosenSources(a, reachRowsNow());
+    if (chosen.length) add(el('div', 'journey-note', `${chosen.length > 1 ? 'It reads each one and notes where you write differently. ' : ''}Reading them is part of its first session, so it uses your Claude plan like any other work, and the messages go to Claude as they would in any session.`));
+    else if (!sources.length) add(el('div', 'journey-note', 'No mail or chat app is connected, so it can only learn from writing you paste.'));
+  } else if (step === 'sure') {
+    // Nothing was chosen for it to learn their writing from. That is allowed, and worth one question.
+    const sources = J.writingSources(reachRowsNow());
+    const names = J.listWords(sources.map((r) => r.name));
+    add(el('h1', null, 'Are you sure it should not learn how you write?'));
+    add(
+      el(
+        'p',
+        null,
+        sources.length
+          ? `A chief of staff often writes in your name. With nothing to learn from, it writes like Claude, and you correct its drafts for longer. ${names} ${sources.length > 1 ? 'are' : 'is'} connected, and it would only read what you sent.`
+          : 'A chief of staff often writes in your name. With nothing to learn from, it writes like Claude, and you correct its drafts for longer. No mail or chat app is connected yet.'
+      )
+    );
+    main = sources.length
+      ? [`Learn from ${names}`, () => ((a.learn = sources.map((r) => r.id)), journeyGo(journey.step + 1))]
+      : ['Connect mail or chat', () => journeyGo(JOURNEY_STEPS.indexOf('reach'))];
+    quiet = ['Carry on without it', () => ((a.noWriting = true), journeyGo(journey.step + 1)), 'journey-without'];
+    links.length = 0;
+    links.push(['Paste some writing', () => ((a.paste = true), journeyGo(JOURNEY_STEPS.indexOf('look')))], ['Back', () => journeyGo(JOURNEY_STEPS.indexOf('look'))]);
   } else if (step === 'act') {
     add(el('h1', null, 'How it should act'), el('p', null, 'This comes from your answers. Click an underlined word to change it.'));
     const say = el('div', 'journey-say');
@@ -6130,6 +6158,7 @@ function drawJourney() {
     add(el('p', null, made.length ? `It made these in ${tildePath(a.folder)}. Click one to read it.` : `It is set up in ${tildePath(a.folder)}.`));
     if (made.length) add(rows(...made.map((m) => row(m.name, m.path ? tildePath(m.path) : '', { right: el('span', 'tick'), click: () => openMade(journey.panel, m) }))));
     main = ['Get started', getStarted];
+    quiet = ['Edit further', editFurther, 'journey-edit', 'Opens the terminal that set it up, so you can tell it what to change'];
     links.length = 0;
   }
 
@@ -6144,13 +6173,13 @@ function drawJourney() {
     go.addEventListener('click', main[1]);
     foot.append(go);
   }
-  if (step === 'done') {
-    const edit = el('button', 'btn quiet', 'Edit further');
-    edit.type = 'button';
-    edit.id = 'journey-edit';
-    edit.title = 'Opens the terminal that set it up, so you can tell it what to change';
-    edit.addEventListener('click', editFurther);
-    foot.append(edit);
+  if (quiet) {
+    const b = el('button', 'btn quiet', quiet[0]);
+    b.type = 'button';
+    b.id = quiet[2];
+    if (quiet[3]) b.title = quiet[3];
+    b.addEventListener('click', quiet[1]);
+    foot.append(b);
   }
   for (const [label, run] of links) {
     const link = el('button', 'link-btn', label);
