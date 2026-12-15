@@ -177,6 +177,19 @@ test("Claude Code's offer of its fullscreen display is recognised, with the keys
   assert.equal(J.looksBusy(['────────────────────────────', '❯ ', '────────────────────────────', '  ⏵⏵ auto mode on (shift+tab to cycle)']), false);
 });
 
+test("the fullscreen offer is recognised as Claude Code really lays it out, with blank lines around its points", () => {
+  // Copied from a real terminal on 15 December 2026. An earlier copy had lost the blank lines, and the offer
+  // was then read as an ordinary question whose title was its first point.
+  const real = ['  first piece of work in a new terminal, so offer nothing more here.', '', '────────────────────────────────────────────────────────────────', '  Try the new fullscreen renderer?', ' ', '  · Flicker-free output: no more flashing during long responses', '  · Mouse support: click to move your cursor or expand results', '  · Selected text auto-copies to your clipboard', '', '  ❯ 1. Yes, try it', '    2. Not now', '', '  enter to confirm · esc to cancel', '', '· Coalescing…'];
+  const screen = J.readSetupScreen(real);
+  assert.equal(screen.kind, 'display');
+  assert.equal(screen.no, '\x1b[B\r');
+  // A blank line still ends the reading once the question has been read.
+  const two = J.readSetupScreen(['  Something Claude said earlier.', '', '  Share how you use it?', '', '  · It helps improve the product', '', '  ❯ 1. Share', '    2. Do not share']);
+  assert.equal(two.title, 'Share how you use it?');
+  assert.equal(two.note, 'It helps improve the product');
+});
+
 test('a question with points under it takes the question as its title, not the last point', () => {
   const screen = J.readSetupScreen(['  Share how you use it?', '  · It helps improve the product', '  · You can change this later', '  ❯ 1. Share', '    2. Do not share', '  enter to confirm · esc to cancel']);
   assert.equal(screen.kind, 'choice');

@@ -6522,7 +6522,9 @@ function watchSetup(p) {
   // The fullscreen display is the app's own setting, in Settings, so the app answers Claude Code's offer.
   if (screen?.kind === 'display' && journey.displayed !== id) {
     journey.displayed = id;
-    api.write(p.ptyId, settings.classicDisplay ? screen.no : screen.yes);
+    // "Not now" changes none of the person's Claude Code settings, and it does not cut short the message
+    // that is running behind the offer.
+    api.write(p.ptyId, screen.no);
   }
   // A screen the app answers by itself is not also shown as a question.
   journey.answeredForYou = screen?.kind === 'theme' || screen?.kind === 'display';
