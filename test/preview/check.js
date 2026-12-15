@@ -805,6 +805,54 @@ const root = path.resolve(__dirname, '../..');
   say('editing a check saves its command and what it looks for, and shows no schedule fields', scheduleHidden && edited?.[0] === 'c2' && edited[1].check.command === 'gh pr checks 13' && edited[1].check.looksFor === 'a failed check on pull request 13' && edited[1].check.every === 60 && edited[1].check.start === true && edited[1].check.tell === true, JSON.stringify(edited));
   await tab.evaluate(() => document.getElementById('tasks-dialog').close());
 
+  // Restart: Claude starts again in the same terminal and resumes its conversation. Closing the owner of
+  // a job ends the job, so this is the way to reload settings or connectors without losing it.
+  const restart = await tab.evaluate(async () => {
+    for (const p of [...panels]) closePanel(p, { confirmed: true });
+    const home = '/Users/sam';
+    const owner = addPanel();
+    await launch(owner, `${home}/work/manage`, { harnessName: 'manage', title: 'manage' });
+    await fake.open('rs', { from: owner.number, folder: `${home}/code/cli`, harnessName: 'cli', task: 'x', background: true, job: 'Job R' });
+    window.rOwner = owner;
+    window.rMember = panels.find((p) => p.openedBy === owner.number);
+    fake.sessions = [{ id: owner.sessionId, cwd: owner.cwd, title: 'manage', updated: Date.now() }];
+    fake.killed = [];
+    fake.activity = {};
+    return { number: owner.number, pty: owner.ptyId, session: owner.sessionId, job: [...jobs.values()].find((j) => j.title === 'Job R')?.id, button: owner.head.querySelectorAll('.restart-btn').length };
+  });
+  await tab.evaluate(() => rOwner.head.querySelector('.restart-btn').click());
+  await tab.waitForTimeout(600);
+  const restarted = await tab.evaluate(() => {
+    const job = [...jobs.values()].find((j) => j.title === 'Job R');
+    return {
+      same: panels.includes(rOwner), number: rOwner.number, pty: rOwner.ptyId, running: rOwner.running, killed: fake.killed.join(), resumed: fake.started.resumeId, cwd: fake.started.cwd, name: fake.started.name,
+      job: job?.id, owner: job?.owner, members: job ? [...job.members].join() : '', openedBy: rMember.openedBy, memberOpen: panels.includes(rMember), count: panels.length, focused: focused === rOwner, status: rOwner.head.querySelector('.status').textContent,
+    };
+  });
+  say('every terminal has a Restart button in its top bar', restart.button === 1);
+  say('Restart stops Claude and resumes the same conversation in the same terminal', restarted.same && restarted.number === restart.number && restarted.killed === String(restart.pty) && restarted.pty !== restart.pty && restarted.running && restarted.resumed === restart.session && restarted.cwd === '/Users/sam/work/manage' && restarted.status !== 'ended', JSON.stringify(restarted));
+  say('its job, the terminals in it and their link back to it are all kept', restarted.job === restart.job && restarted.owner === restart.number && restarted.members === String(await tab.evaluate(() => rMember.number)) && restarted.openedBy === restart.number && restarted.memberOpen && restarted.count === 2);
+  // A terminal that Claude is working in asks first.
+  await tab.evaluate(() => {
+    fake.killed = [];
+    rOwner.lightState = 'working';
+    rOwner.head.querySelector('.restart-btn').click();
+  });
+  await tab.waitForTimeout(300);
+  const askedFirst = await tab.evaluate(() => ({ title: document.getElementById('confirm-title')?.innerText || document.querySelector('#confirm-dialog')?.innerText || '', open: document.querySelector('#confirm-dialog')?.open }));
+  await tab.locator('#confirm-cancel').click();
+  await tab.waitForTimeout(200);
+  say('restarting a terminal that Claude is working in asks first, and Cancel leaves it running', askedFirst.open === true && askedFirst.title.includes(`Restart terminal ${restart.number}?`) && await tab.evaluate(() => fake.killed.length === 0 && rOwner.running), JSON.stringify(askedFirst));
+  // A terminal with no saved conversation yet has nothing to resume, so it starts again.
+  await tab.evaluate(() => {
+    rOwner.lightState = 'idle';
+    fake.sessions = [];
+    fake.started = null;
+    rOwner.head.querySelector('.restart-btn').click();
+  });
+  await tab.waitForTimeout(600);
+  say('a terminal with no saved conversation starts again in the same place', await tab.evaluate(() => fake.started && fake.started.resumeId === null && rOwner.running && [...jobs.values()].some((j) => j.title === 'Job R')));
+
   console.log(problems.length ? problems.join('\n') : 'No errors in the window.');
   await browser.close();
   if (failed || problems.length) process.exit(1);
